@@ -60,7 +60,7 @@ export default function GlobalChat({
   const [feedbackText, setFeedbackText] = useState("");
   const [feedbackToast, setFeedbackToast] = useState(false);
 
-  // Live 1-second tick for 10-second Admin Ban Poll countdown
+  // Live 10-second Admin Ban Poll countdown state
   const [nowMs, setNowMs] = useState(() => Date.now());
   const expiredHandledRef = useRef(new Set());
 
@@ -70,7 +70,6 @@ export default function GlobalChat({
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
-  // Tick every 250ms while any Admin Poll is open
   useEffect(() => {
     if (!adminPolls || adminPolls.length === 0) return;
     const interval = setInterval(() => {
@@ -90,7 +89,6 @@ export default function GlobalChat({
     return () => clearInterval(interval);
   }, [adminPolls, onExpireAdminPoll]);
 
-  // Helper to resolve reactor user IDs into display names
   const getReactorNames = (userIds) => {
     return userIds.map((uid) => {
       if (uid === currentUser.id) return currentUser.displayName;
@@ -153,7 +151,7 @@ export default function GlobalChat({
         </button>
       </div>
 
-      {/* Live 10-Second Admin Ban Poll Banner (No Cancel Button for Members) */}
+      {/* Live 10-Second Admin Ban Poll Banner */}
       {adminPolls && adminPolls.length > 0 && (
         <div
           className={`px-4 sm:px-8 py-3 border-b space-y-2.5 shrink-0 ${
@@ -422,7 +420,7 @@ export default function GlobalChat({
                   )}
                 </div>
 
-                {/* SVG Icon Reaction Pills Showing Reactor Names */}
+                {/* SVG Icon Reaction Pills Showing Count Number (Hover Shows Names) */}
                 {!isUnsent && reactionEntries.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1 mt-1.5 px-1">
                     {reactionEntries.map(([key, userIds]) => {
@@ -430,10 +428,6 @@ export default function GlobalChat({
                       const IconComponent = reactionMeta.Icon;
                       const hasReacted = userIds.includes(currentUser.id);
                       const namesList = getReactorNames(userIds);
-                      const namesLabel =
-                        namesList.length <= 2
-                          ? namesList.join(", ")
-                          : `${namesList.slice(0, 2).join(", ")} +${namesList.length - 2}`;
 
                       return (
                         <button
@@ -441,7 +435,7 @@ export default function GlobalChat({
                           type="button"
                           onClick={() => onToggleReaction(msg.id, key)}
                           title={`${reactionMeta.label} by: ${namesList.join(", ")}`}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
                             hasReacted
                               ? `bg-emerald-500/15 border-emerald-500/40 ${reactionMeta.activeColor}`
                               : darkMode
@@ -450,7 +444,7 @@ export default function GlobalChat({
                           }`}
                         >
                           <IconComponent className="w-3 h-3 shrink-0" />
-                          <span>{namesLabel}</span>
+                          <span>{userIds.length}</span>
                         </button>
                       );
                     })}
