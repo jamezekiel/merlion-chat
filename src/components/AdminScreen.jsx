@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Megaphone, ShieldAlert, Edit3, Check, Flag, MessageSquarePlus } from 'lucide-react';
+import { Megaphone, ShieldAlert, Edit3, Check, Flag, MessageSquarePlus, Trash2 } from 'lucide-react';
 
 export default function AdminScreen({
   darkMode,
@@ -9,6 +9,7 @@ export default function AdminScreen({
   reports,
   feedbackList,
   onBroadcast,
+  onClearAllChat,
   onBanUser,
   onUnbanUser,
   onUpdateStudentId
@@ -21,6 +22,7 @@ export default function AdminScreen({
 
   const [editingIdFor, setEditingIdFor] = useState(null);
   const [newStudentIdText, setNewStudentIdText] = useState("");
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
 
   const handleBroadcastSubmit = (e) => {
     e.preventDefault();
@@ -44,18 +46,47 @@ export default function AdminScreen({
     setNewStudentIdText("");
   };
 
+  const handleClearChatClick = () => {
+    if (!confirmClearChat) {
+      setConfirmClearChat(true);
+      setTimeout(() => setConfirmClearChat(false), 4000);
+      return;
+    }
+    onClearAllChat();
+    setConfirmClearChat(false);
+  };
+
   return (
     <div className="space-y-6">
-      {/* 1. Broadcast Announcement Pop-up (Sends to Members, shows 'Sent' toast to Admin) */}
+      {/* 1. Broadcast Announcement Pop-up & Clear All Global Chat */}
       <div
-        className={`rounded-2xl border p-5 ${
+        className={`rounded-2xl border p-5 space-y-4 ${
           darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
         }`}
       >
-        <div className="flex items-center gap-2 text-amber-500 font-bold mb-3">
-          <Megaphone className="w-5 h-5" />
-          <h3>{t.postAnnouncement}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-amber-500 font-bold">
+            <Megaphone className="w-5 h-5" />
+            <h3>{t.postAnnouncement}</h3>
+          </div>
+
+          {/* Full Delete / Clear All Chat Button */}
+          <button
+            type="button"
+            onClick={handleClearChatClick}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              confirmClearChat
+                ? "bg-rose-600 text-white animate-pulse"
+                : "bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 border border-rose-500/30"
+            }`}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>
+              {confirmClearChat ? "Click Again to Confirm Clear All" : "Clear All Chat"}
+            </span>
+          </button>
         </div>
+
         <form onSubmit={handleBroadcastSubmit} className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"

@@ -6,8 +6,14 @@ import {
   Ban,
   MessageSquarePlus,
   X,
+  Trash2,
+  Reply,
+  SmilePlus,
+  Undo2
 } from "lucide-react";
 import { getTwoInitials, checkMessageViolation } from "../utils/helpers";
+
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "👏"];
 
 export default function GlobalChat({
   darkMode,
@@ -15,13 +21,20 @@ export default function GlobalChat({
   currentUser,
   messages,
   onSendMessage,
+  onUnsendMessage,
+  onDeleteMessage,
+  onToggleReaction,
   onSubmitFeedback,
   isBanned,
 }) {
   const [chatInput, setChatInput] = useState("");
   const [filterAlert, setFilterAlert] = useState(false);
 
-  // Feedback Popover State (Bottom-Right Corner)
+  // Reply & Reaction Picker State
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [openReactionPickerId, setOpenReactionPickerId] = useState(null);
+
+  // Feedback Popover State
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackText, setFeedbackText] = useState("");
   const [feedbackToast, setFeedbackToast] = useState(false);
@@ -30,7 +43,7 @@ export default function GlobalChat({
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages.length]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -42,8 +55,9 @@ export default function GlobalChat({
       return;
     }
 
-    onSendMessage(chatInput.trim());
+    onSendMessage(chatInput.trim(), replyingTo);
     setChatInput("");
+    setReplyingTo(null);
     setFilterAlert(false);
   };
 
@@ -63,7 +77,7 @@ export default function GlobalChat({
         darkMode ? "bg-slate-950" : "bg-slate-50"
       }`}
     >
-      {/* Subtle Top Safety Strip */}
+      {/* Top Safety Strip */}
       <div
         className={`px-4 sm:px-6 py-2 text-xs flex items-center justify-between border-b shrink-0 ${
           darkMode
@@ -80,14 +94,20 @@ export default function GlobalChat({
         </span>
       </div>
 
-      {/* Maximized Borderless Messages Feed */}
+      {/* Messages Feed */}
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 space-y-4">
         {messages.map((msg) => {
           const isOwn = msg.senderId === currentUser.id;
+          const isUnsent = Boolean(msg.unsent);
+          const reactions = msg.reactions || {};
+          const reactionEntries = Object.entries(reactions).filter(
+            ([, userIds]) => Array.isArray(userIds) && userIds.length > 0
+          );
+
           return (
             <div
               key={msg.id}
-              className={`flex items-start gap-3 ${isOwn ? "flex-row-reverse" : ""}`}
+              className={`flex items-start gap-3 group ${isOwn ? "flex-row-reverse" : ""}`}
             >
               <div
                 className={`w-9 h-9 rounded-xl ${msg.avatarColor} text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs`}
@@ -112,17 +132,177 @@ export default function GlobalChat({
                   </span>
                 </div>
 
+                {/* Quoted Reply Context (if message was a reply) */}
+                {!isUnsent && msg.replyTo && (
+                  <div
+                    className={`mb-1 px-3 py-1.5 rounded-xl text-xs border-l-2 max-w-full ${
+                      darkMode
+                        ? "bg-slate-900/90 border-emerald-500 text-slate-300"
+                        : "bg-slate-200/70 border-emerald-600 text-slate-600"
+                    }`}
+                  >
+                    <span className="block font-semibold text-[10px] text-emerald-500">
+                      Replying to {msg.replyTo.senderName}
+                    </span>
+                    <p className="truncate opacity-80">{msg.replyTo.text}</p>
+                  </div>
+                )}
+
+                {/* Message Bubble + Action Toggles */}
                 <div
-                  className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed wrap-break-word ${
-                    isOwn
-                      ? "bg-emerald-600 text-white rounded-tr-xs"
-                      : darkMode
-                        ? "bg-slate-800 text-slate-100 rounded-tl-xs"
-                        : "bg-white text-slate-800 shadow-2xs rounded-tl-xs"
+                  className={`relative flex items-center gap-1.5 ${
+                    isOwn ? "flex-row-reverse" : ""
                   }`}
                 >
-                  {msg.text}
+                  {isUnsent ? (
+                    <div
+                      className={`px-4 py-2 rounded-2xl text-xs italic border ${
+                        darkMode
+                          ? "border-slate-800 text-slate-500 bg-slate-900/40"
+                          : "border-slate-200 text-slate-400 bg-slate-100/70"
+                      }`}
+                    >
+                      {msg.senderName} unsent a message
+                    </div>
+                  ) : (
+                    <div
+                      className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed wrap-break-word ${
+                        isOwn
+                          ? "bg-emerald-600 text-white rounded-tr-xs"
+                          : darkMode
+                          ? "bg-slate-800 text-slate-100 rounded-tl-xs"
+                          : "bg-white text-slate-800 shadow-2xs rounded-tl-xs"
+                      }`}
+                    >
+                      {msg.text}
+                    </div>
+                  )}
+
+                  {/* Action Buttons: React Toggle, Reply Toggle, Unsend (Own), Hard Delete (Admin) */}
+                  {!isUnsent && (
+                    <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition shrink-0">
+                      {/* React Toggle Button */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenReactionPickerId((prev) =>
+                            prev === msg.id ? null : msg.id
+                          )
+                        }
+                        className="p-1.5 rounded-lg hover:bg-slate-500/15 opacity-75 hover:opacity-100 cursor-pointer"
+                        title="React"
+                      >
+                        <SmilePlus className="w-3.5 h-3.5" />
+                      </button>
+
+                      {/* Reply Toggle Button */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReplyingTo((prev) =>
+                            prev?.id === msg.id
+                              ? null
+                              : {
+                                  id: msg.id,
+                                  senderName: msg.senderName,
+                                  text: msg.text
+                                }
+                          )
+                        }
+                        className={`p-1.5 rounded-lg hover:bg-slate-500/15 cursor-pointer ${
+                          replyingTo?.id === msg.id
+                            ? "text-emerald-500 opacity-100"
+                            : "opacity-75 hover:opacity-100"
+                        }`}
+                        title="Reply"
+                      >
+                        <Reply className="w-3.5 h-3.5" />
+                      </button>
+
+                      {/* Unsend Button (Own Messages Only) */}
+                      {isOwn && (
+                        <button
+                          type="button"
+                          onClick={() => onUnsendMessage(msg.id)}
+                          className="p-1.5 rounded-lg text-amber-500 hover:bg-amber-500/15 cursor-pointer"
+                          title="Unsend message"
+                        >
+                          <Undo2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
+                      {/* Hard Delete Button (Admin Only) */}
+                      {currentUser.role === "Admin" && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteMessage(msg.id)}
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/15 cursor-pointer"
+                          title="Delete message permanently"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Quick Emoji Picker Popover */}
+                  {openReactionPickerId === msg.id && !isUnsent && (
+                    <div
+                      className={`absolute -top-10 ${
+                        isOwn ? "right-0" : "left-0"
+                      } z-20 flex items-center gap-1 px-2 py-1 rounded-full border shadow-lg ${
+                        darkMode
+                          ? "bg-slate-900 border-slate-700"
+                          : "bg-white border-slate-200"
+                      }`}
+                    >
+                      {QUICK_REACTIONS.map((emoji) => {
+                        const reacted = reactions[emoji]?.includes(currentUser.id);
+                        return (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => {
+                              onToggleReaction(msg.id, emoji);
+                              setOpenReactionPickerId(null);
+                            }}
+                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm transition hover:scale-125 cursor-pointer ${
+                              reacted ? "bg-emerald-500/20" : ""
+                            }`}
+                          >
+                            {emoji}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
+
+                {/* Active Reaction Badges (Click to Toggle) */}
+                {!isUnsent && reactionEntries.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 mt-1 px-1">
+                    {reactionEntries.map(([emoji, userIds]) => {
+                      const hasReacted = userIds.includes(currentUser.id);
+                      return (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => onToggleReaction(msg.id, emoji)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                            hasReacted
+                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                              : darkMode
+                              ? "bg-slate-900 border-slate-800 text-slate-300"
+                              : "bg-white border-slate-200 text-slate-700"
+                          }`}
+                        >
+                          <span>{emoji}</span>
+                          <span>{userIds.length}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <span className="text-[10px] opacity-55 mt-1 px-1">
                   {msg.senderCollege}
@@ -134,7 +314,7 @@ export default function GlobalChat({
         <div ref={chatEndRef} />
       </div>
 
-      {/* Floating Bottom-Right Feedback Button & Popover (Positioned above input bar) */}
+      {/* Floating Bottom-Right Feedback Widget */}
       <div className="fixed bottom-20 right-4 sm:right-6 z-30 flex flex-col items-end gap-2">
         {feedbackToast && (
           <div className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg flex items-center gap-1.5">
@@ -175,7 +355,6 @@ export default function GlobalChat({
                     : "bg-slate-100 text-slate-900"
                 }`}
               />
-
               <button
                 type="submit"
                 className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer"
@@ -205,6 +384,31 @@ export default function GlobalChat({
         <div className="mx-4 sm:mx-8 mb-2 p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-500 text-xs font-medium flex items-center gap-2 shrink-0">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{t.blockedWarning}</span>
+        </div>
+      )}
+
+      {/* Reply Preview Strip Above Composer */}
+      {replyingTo && !isBanned && (
+        <div
+          className={`px-4 sm:px-8 py-2 border-t flex items-center justify-between text-xs shrink-0 ${
+            darkMode
+              ? "bg-slate-900/90 border-slate-800 text-slate-300"
+              : "bg-emerald-50/70 border-emerald-100 text-slate-700"
+          }`}
+        >
+          <div className="min-w-0 pr-2">
+            <span className="font-bold text-emerald-500">
+              Replying to {replyingTo.senderName}:{" "}
+            </span>
+            <span className="truncate opacity-80">{replyingTo.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplyingTo(null)}
+            className="p-1 rounded-lg hover:bg-slate-500/15 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

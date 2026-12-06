@@ -61,7 +61,10 @@ function mapMessageRow(row) {
     senderRole: row.sender_role,
     avatarColor: row.avatar_color,
     text: row.text,
-    timestamp: row.timestamp
+    timestamp: row.timestamp,
+    unsent: Boolean(row.unsent),
+    reactions: row.reactions || {},
+    replyTo: row.reply_to || null
   };
 }
 
@@ -120,7 +123,7 @@ export default function App() {
     localStorage.setItem(STORAGE_KEYS.LOCKED_IDENTITY, JSON.stringify(lockedIdentity));
   }, [lockedIdentity]);
 
-  // Automatically remove user from Supabase if they close the tab or browser
+  // Auto-clean user on tab/browser close
   useEffect(() => {
     if (!currentUserId) return;
 
@@ -203,7 +206,9 @@ export default function App() {
               prev.map((m) => (m.id === payload.new.id ? mapMessageRow(payload.new) : m))
             );
           } else if (payload.eventType === "DELETE") {
-            setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
+            if (payload.old?.id) {
+              setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
+            }
           }
         }
       )
@@ -251,7 +256,6 @@ export default function App() {
     currentUser?.banUntil && new Date(currentUser.banUntil).getTime() > Date.now();
 
   const handleLoginSuccess = async ({ fullName, studentId, college, role }) => {
-    // Enforce single active session per Student ID
     const { data: existingUser } = await supabase
       .from("users")
       .select("id")
@@ -300,7 +304,7 @@ export default function App() {
     return null;
   };
 
-  const handleSendMessage = async (text) => {
+  const handleSendMessage = async (text, replyTo = null) => {
     if (!currentUser) return;
     const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const msgRow = {
@@ -312,15 +316,69 @@ export default function App() {
       sender_role: currentUser.role,
       avatar_color: currentUser.avatarColor,
       text,
-      timestamp: timeStr
+      timestamp: timeStr,
+      unsent: false,
+      reactions: {},
+      reply_to: replyTo
     };
 
     await supabase.from("messages").insert(msgRow);
   };
 
+  const handleUnsendMessage = async (messageId) => {
+    await supabase
+      .from("messages")
+      .update({ unsent: true, text: "", reactions: {}, reply_to: null })
+      .eq("id", messageId);
+
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId
+          ? { ...m, unsent: true, text: "", reactions: {}, replyTo: null }
+          : m
+      )
+    );
+  };
+
   const handleDeleteMessage = async (messageId) => {
     await supabase.from("messages").delete().eq("id", messageId);
     setMessages((prev) => prev.filter((m) => m.id !== messageId));
+  };
+
+  const handleClearAllChat = async () => {
+    await supabase.from("messages").delete().neq("id", "");
+    setMessages([]);
+  };
+
+  const handleToggleReaction = async (messageId, emoji) => {
+    if (!currentUser) return;
+    const targetMsg = messages.find((m) => m.id === messageId);
+    if (!targetMsg || targetMsg.unsent) return;
+
+    const currentReactions = { ...(targetMsg.reactions || {}) };
+    const existingUsers = Array.isArray(currentReactions[emoji])
+      ? currentReactions[emoji]
+      : [];
+
+    const hasReacted = existingUsers.includes(currentUser.id);
+    const updatedUsers = hasReacted
+      ? existingUsers.filter((id) => id !== currentUser.id)
+      : [...existingUsers, currentUser.id];
+
+    if (updatedUsers.length > 0) {
+      currentReactions[emoji] = updatedUsers;
+    } else {
+      delete currentReactions[emoji];
+    }
+
+    setMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, reactions: currentReactions } : m))
+    );
+
+    await supabase
+      .from("messages")
+      .update({ reactions: currentReactions })
+      .eq("id", messageId);
   };
 
   const handleUpdateProfile = async ({ displayName, bio, avatarColor, bannerTheme }) => {
@@ -625,7 +683,9 @@ export default function App() {
                 currentUser={currentUser}
                 messages={messages}
                 onSendMessage={handleSendMessage}
+                onUnsendMessage={handleUnsendMessage}
                 onDeleteMessage={handleDeleteMessage}
+                onToggleReaction={handleToggleReaction}
                 onSubmitFeedback={handleSubmitFeedback}
                 isBanned={isCurrentlyBanned}
               />
@@ -663,6 +723,7 @@ export default function App() {
                     reports={reports}
                     feedbackList={feedbackList}
                     onBroadcast={handleBroadcast}
+                    onClearAllChat={handleClearAllChat}
                     onBanUser={handleBanUser}
                     onUnbanUser={handleUnbanUser}
                     onUpdateStudentId={handleUpdateStudentId}
