@@ -40,11 +40,11 @@ export default function LoginScreen({
       return;
     }
 
-    if (loginRole === "Admin" && adminCode.trim() !== "UDMADMIN") {
+    if (loginRole === "Admin" && adminCode.trim() !== "UDM.ADMIN!PASSCODE") {
       setLoginError(
         lang === "EN"
-          ? "Invalid Admin Passcode. Use 'UDMADMIN' for demo access."
-          : "Maling Admin Passcode. Gamitin ang 'UDMADMIN' para sa demo."
+          ? "Invalid Admin Passcode. Use 'UDM.ADMIN!PASSCODE' for demo access."
+          : "Maling Admin Passcode. Gamitin ang 'UDM.ADMIN!PASSCODE' para sa demo."
       );
       return;
     }
@@ -202,7 +202,7 @@ export default function LoginScreen({
                 type="password"
                 value={adminCode}
                 onChange={(e) => setAdminCode(e.target.value)}
-                placeholder="UDM.ADMIN!PASSOWRD"
+                placeholder="ONLY ADMIN CAN ACCESS!"
                 className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-amber-500 ${
                   darkMode
                     ? "bg-slate-800 border-amber-500/40 text-white"
