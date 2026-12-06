@@ -1,0 +1,288 @@
+import React, { useState } from 'react';
+import { Search, X, Flag, CheckCircle2 } from 'lucide-react';
+import { REPORT_REASONS } from '../data/constants';
+import { getTwoInitials } from '../utils/helpers';
+
+export default function StudentDashboard({
+  darkMode,
+  lang,
+  t,
+  currentUser,
+  users,
+  onReportUser
+}) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const [inspectedUser, setInspectedUser] = useState(null);
+
+  // Report Sub-Form State inside Profile Modal
+  const [isReporting, setIsReporting] = useState(false);
+  const [selectedReasons, setSelectedReasons] = useState([]);
+  const [otherReason, setOtherReason] = useState("");
+  const [reportSentToast, setReportSentToast] = useState(false);
+
+  const filteredUsers = users.filter(
+    (u) =>
+      u.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      u.displayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      u.studentId.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      u.college.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const openProfileModal = (student) => {
+    setInspectedUser(student);
+    setIsReporting(false);
+    setSelectedReasons([]);
+    setOtherReason("");
+  };
+
+  const toggleReasonCheckbox = (reason) => {
+    setSelectedReasons((prev) =>
+      prev.includes(reason) ? prev.filter((r) => r !== reason) : [...prev, reason]
+    );
+  };
+
+  const handleReportSubmit = (e) => {
+    e.preventDefault();
+    if (!inspectedUser) return;
+    if (selectedReasons.length === 0 && !otherReason.trim()) return;
+
+    onReportUser({
+      targetUser: inspectedUser,
+      reasons: selectedReasons,
+      otherReason: otherReason.trim()
+    });
+
+    setIsReporting(false);
+    setSelectedReasons([]);
+    setOtherReason("");
+    setInspectedUser(null);
+    setReportSentToast(true);
+    setTimeout(() => setReportSentToast(false), 3500);
+  };
+
+  return (
+    <div className="space-y-4">
+      {reportSentToast && (
+        <div className="p-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-2 shadow-md">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{t.reportSubmittedToast}</span>
+        </div>
+      )}
+
+      <div className="relative">
+        <Search className="w-4 h-4 absolute left-3.5 top-3.5 opacity-50" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder={t.searchStudent}
+          className={`w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-emerald-500 ${
+            darkMode
+              ? "bg-slate-900 border-slate-800 text-white"
+              : "bg-white border-slate-200 text-slate-900"
+          }`}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {filteredUsers.map((student) => (
+          <div
+            key={student.id}
+            className={`rounded-2xl border p-4 flex flex-col justify-between transition hover:shadow-md ${
+              darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
+            }`}
+          >
+            <div>
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-12 h-12 rounded-xl ${student.avatarColor} text-white font-extrabold flex items-center justify-center shrink-0`}
+                >
+                  {getTwoInitials(student.fullName)}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="font-bold text-sm truncate">{student.displayName}</h3>
+                    {student.role === "Admin" && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-500">
+                        ADMIN
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-mono opacity-65">{student.studentId}</p>
+                </div>
+              </div>
+
+              <p className="mt-3 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                {student.college}
+              </p>
+              <p className="mt-1.5 text-xs opacity-75 line-clamp-2">{student.bio}</p>
+            </div>
+
+            <button
+              onClick={() => openProfileModal(student)}
+              className={`mt-4 w-full py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                darkMode
+                  ? "border-slate-700 hover:bg-slate-800"
+                  : "border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              {t.viewProfile}
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {/* Read-Only Student Profile Modal + Report Drawer */}
+      {inspectedUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto">
+          <div
+            className={`w-full max-w-md rounded-2xl border overflow-hidden shadow-2xl my-auto ${
+              darkMode
+                ? "bg-slate-900 border-slate-800 text-white"
+                : "bg-white border-slate-200 text-slate-900"
+            }`}
+          >
+            <div className={`h-24 bg-linear-to-r ${inspectedUser.bannerTheme} relative`}>
+              <button
+                onClick={() => setInspectedUser(null)}
+                className="absolute top-3 right-3 p-1.5 rounded-full bg-black/40 text-white hover:bg-black/60 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-6 pb-6">
+              <div className="flex items-end justify-between">
+                <div
+                  className={`-mt-10 w-20 h-20 rounded-2xl ${inspectedUser.avatarColor} border-4 ${
+                    darkMode ? "border-slate-900" : "border-white"
+                  } flex items-center justify-center text-white text-2xl font-extrabold shadow-md`}
+                >
+                  {getTwoInitials(inspectedUser.fullName)}
+                </div>
+
+                {/* Report Button (Hidden if inspecting own profile) */}
+                {inspectedUser.id !== currentUser.id && (
+                  <button
+                    type="button"
+                    onClick={() => setIsReporting((prev) => !prev)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 text-xs font-semibold transition cursor-pointer"
+                  >
+                    <Flag className="w-3.5 h-3.5" />
+                    <span>{t.reportUser}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="mt-3">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xl font-bold">{inspectedUser.displayName}</h3>
+                  {inspectedUser.role === "Admin" && (
+                    <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-amber-500/20 text-amber-500">
+                      ADMIN
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs opacity-70">{inspectedUser.fullName}</p>
+              </div>
+
+              {!isReporting ? (
+                <div className="mt-4 space-y-2.5 text-sm">
+                  <div
+                    className={`p-3 rounded-xl border ${
+                      darkMode ? "bg-slate-800/60 border-slate-700" : "bg-slate-50 border-slate-200"
+                    }`}
+                  >
+                    <span className="block text-xs opacity-60">{t.studentId}</span>
+                    <span className="font-mono font-semibold">{inspectedUser.studentId}</span>
+                  </div>
+
+                  <div
+                    className={`p-3 rounded-xl border ${
+                      darkMode ? "bg-slate-800/60 border-slate-700" : "bg-slate-50 border-slate-200"
+                    }`}
+                  >
+                    <span className="block text-xs opacity-60">{t.collegeDept}</span>
+                    <span className="font-medium">{inspectedUser.college}</span>
+                  </div>
+
+                  <div
+                    className={`p-3 rounded-xl border ${
+                      darkMode ? "bg-slate-800/60 border-slate-700" : "bg-slate-50 border-slate-200"
+                    }`}
+                  >
+                    <span className="block text-xs opacity-60">{t.bio}</span>
+                    <p className="mt-0.5 text-sm">{inspectedUser.bio || "No bio provided."}</p>
+                  </div>
+                </div>
+              ) : (
+                /* Report Form with Reason Checkboxes + Other Reason Input */
+                <form
+                  onSubmit={handleReportSubmit}
+                  className={`mt-4 p-4 rounded-xl border space-y-3 ${
+                    darkMode ? "bg-slate-800/60 border-rose-500/30" : "bg-rose-50/40 border-rose-200"
+                  }`}
+                >
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-rose-500">
+                    {t.reportModalTitle}
+                  </h4>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold opacity-80">{t.selectReasons}</p>
+                    {REPORT_REASONS[lang].map((reason) => (
+                      <label
+                        key={reason}
+                        className="flex items-center gap-2.5 text-xs cursor-pointer select-none"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedReasons.includes(reason)}
+                          onChange={() => toggleReasonCheckbox(reason)}
+                          className="w-4 h-4 rounded text-rose-600 focus:ring-rose-500"
+                        />
+                        <span>{reason}</span>
+                      </label>
+                    ))}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold opacity-80 mb-1">
+                      {t.otherReasonLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={otherReason}
+                      onChange={(e) => setOtherReason(e.target.value)}
+                      placeholder={t.otherReasonPlaceholder}
+                      className={`w-full px-3 py-2 rounded-lg border text-xs outline-none focus:ring-2 focus:ring-rose-500 ${
+                        darkMode
+                          ? "bg-slate-900 border-slate-700 text-white"
+                          : "bg-white border-slate-300 text-slate-900"
+                      }`}
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsReporting(false)}
+                      className="flex-1 py-2 rounded-lg border border-slate-500/30 text-xs font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {t.submitReport}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
