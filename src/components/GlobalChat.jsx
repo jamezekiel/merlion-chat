@@ -11,12 +11,25 @@ import {
   SmilePlus,
   Undo2,
   ShieldCheck,
-  Vote
+  Vote,
+  ThumbsUp,
+  Heart,
+  Laugh,
+  Flame,
+  Award
 } from "lucide-react";
 import { CHAT_RULES_LIST } from "../data/constants";
 import { getTwoInitials, checkMessageViolation } from "../utils/helpers";
 
-const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "👏"];
+const SVG_REACTIONS = [
+  { key: "like", label: "Like", Icon: ThumbsUp, activeColor: "text-blue-500" },
+  { key: "love", label: "Love", Icon: Heart, activeColor: "text-rose-500" },
+  { key: "haha", label: "Haha", Icon: Laugh, activeColor: "text-amber-500" },
+  { key: "fire", label: "Fire", Icon: Flame, activeColor: "text-orange-500" },
+  { key: "clap", label: "Props", Icon: Award, activeColor: "text-emerald-500" }
+];
+
+const REACTION_MAP = Object.fromEntries(SVG_REACTIONS.map((r) => [r.key, r]));
 
 export default function GlobalChat({
   darkMode,
@@ -30,6 +43,7 @@ export default function GlobalChat({
   onDeleteMessage,
   onToggleReaction,
   onVoteAdminPoll,
+  onCancelAdminPoll,
   onSubmitFeedback,
   isBanned,
 }) {
@@ -104,7 +118,7 @@ export default function GlobalChat({
         </button>
       </div>
 
-      {/* Live Community Ban Poll Banner (Everyone can vote Yes or No) */}
+      {/* Live Community Ban Poll Banner (Yes/No Vote + Cancel Poll for Initiator) */}
       {adminPolls && adminPolls.length > 0 && (
         <div
           className={`px-4 sm:px-8 py-3 border-b space-y-2.5 shrink-0 ${
@@ -116,6 +130,7 @@ export default function GlobalChat({
           {adminPolls.map((poll) => {
             const votedYes = poll.votesYes?.includes(currentUser.id);
             const votedNo = poll.votesNo?.includes(currentUser.id);
+            const isInitiator = poll.createdById === currentUser.id;
             const combinedReasons = [
               ...(poll.reasons || []),
               ...(poll.otherReason ? [`Other: ${poll.otherReason}`] : [])
@@ -131,6 +146,9 @@ export default function GlobalChat({
                   <div className="min-w-0">
                     <span className="font-bold text-amber-500">
                       Vote to Ban Admin {poll.targetAdminName}?
+                    </span>
+                    <span className="ml-1.5 text-[11px] opacity-70">
+                      (Started by {poll.createdByName})
                     </span>
                     {combinedReasons && (
                       <p className="opacity-85 text-[11px] truncate">
@@ -163,6 +181,18 @@ export default function GlobalChat({
                   >
                     No ({poll.votesNo?.length || 0})
                   </button>
+
+                  {isInitiator && (
+                    <button
+                      type="button"
+                      onClick={() => onCancelAdminPoll(poll.id)}
+                      className="px-2.5 py-1 rounded-lg border border-slate-500/40 hover:bg-slate-500/15 font-semibold flex items-center gap-1 transition cursor-pointer"
+                      title="Remove your poll"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>{lang === "EN" ? "Cancel Poll" : "Alisin ang Poll"}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -178,7 +208,8 @@ export default function GlobalChat({
           const isSenderAdmin = msg.senderRole === "Admin";
           const reactions = msg.reactions || {};
           const reactionEntries = Object.entries(reactions).filter(
-            ([, userIds]) => Array.isArray(userIds) && userIds.length > 0
+            ([key, userIds]) =>
+              REACTION_MAP[key] && Array.isArray(userIds) && userIds.length > 0
           );
 
           return (
@@ -323,6 +354,7 @@ export default function GlobalChat({
                     </div>
                   )}
 
+                  {/* SVG Icon Reaction Picker Popover */}
                   {openReactionPickerId === msg.id && !isUnsent && (
                     <div
                       className={`absolute -top-10 ${
@@ -333,21 +365,24 @@ export default function GlobalChat({
                           : "bg-white border-slate-200"
                       }`}
                     >
-                      {QUICK_REACTIONS.map((emoji) => {
-                        const reacted = reactions[emoji]?.includes(currentUser.id);
+                      {SVG_REACTIONS.map(({ key, label, Icon, activeColor }) => {
+                        const reacted = reactions[key]?.includes(currentUser.id);
                         return (
                           <button
-                            key={emoji}
+                            key={key}
                             type="button"
                             onClick={() => {
-                              onToggleReaction(msg.id, emoji);
+                              onToggleReaction(msg.id, key);
                               setOpenReactionPickerId(null);
                             }}
-                            className={`w-7 h-7 rounded-full flex items-center justify-center text-sm transition hover:scale-125 cursor-pointer ${
-                              reacted ? "bg-emerald-500/20" : ""
+                            title={label}
+                            className={`w-7 h-7 rounded-full flex items-center justify-center transition hover:scale-115 cursor-pointer ${
+                              reacted
+                                ? `bg-emerald-500/15 ${activeColor}`
+                                : "opacity-75 hover:opacity-100"
                             }`}
                           >
-                            {emoji}
+                            <Icon className="w-3.5 h-3.5" />
                           </button>
                         );
                       })}
@@ -355,24 +390,29 @@ export default function GlobalChat({
                   )}
                 </div>
 
+                {/* SVG Icon Reaction Badges (Click to Toggle) */}
                 {!isUnsent && reactionEntries.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1 mt-1 px-1">
-                    {reactionEntries.map(([emoji, userIds]) => {
+                    {reactionEntries.map(([key, userIds]) => {
+                      const reactionMeta = REACTION_MAP[key];
+                      const IconComponent = reactionMeta.Icon;
                       const hasReacted = userIds.includes(currentUser.id);
+
                       return (
                         <button
-                          key={emoji}
+                          key={key}
                           type="button"
-                          onClick={() => onToggleReaction(msg.id, emoji)}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                          onClick={() => onToggleReaction(msg.id, key)}
+                          title={reactionMeta.label}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
                             hasReacted
-                              ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
+                              ? `bg-emerald-500/15 border-emerald-500/40 ${reactionMeta.activeColor}`
                               : darkMode
                               ? "bg-slate-900 border-slate-800 text-slate-300"
                               : "bg-white border-slate-200 text-slate-700"
                           }`}
                         >
-                          <span>{emoji}</span>
+                          <IconComponent className="w-3 h-3" />
                           <span>{userIds.length}</span>
                         </button>
                       );
