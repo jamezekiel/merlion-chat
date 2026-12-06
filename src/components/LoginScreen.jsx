@@ -34,7 +34,7 @@ export default function LoginScreen({ darkMode, lang, t, onLoginSuccess }) {
       return;
     }
 
-    const expectedAdminCode = import.meta.env.VITE_ADMIN_PASSCODE || "UDMADMIN";
+    const expectedAdminCode = import.meta.env.VITE_ADMIN_PASSCODE || "UDM.ADMIN!PASSCODE";
     if (loginRole === "Admin" && adminCode.trim() !== expectedAdminCode) {
       setLoginError(
         lang === "EN"
