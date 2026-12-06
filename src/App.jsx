@@ -9,7 +9,8 @@ import {
   Menu,
   CheckCircle2
 } from 'lucide-react';
-import { TRANSLATIONS, INITIAL_USERS, INITIAL_MESSAGES } from './data/constants';
+import { TRANSLATIONS } from './data/constants';
+import { supabase } from './lib/supabase';
 import TopBar from './components/TopBar';
 import LoginScreen from './components/LoginScreen';
 import GlobalChat from './components/GlobalChat';
@@ -20,10 +21,8 @@ import AdminScreen from './components/AdminScreen';
 const STORAGE_KEYS = {
   DARK_MODE: "udm_chat_dark_mode",
   LANG: "udm_chat_lang",
-  USERS: "udm_chat_users",
   CURRENT_USER_ID: "udm_chat_current_user_id",
-  LOCKED_IDENTITY: "udm_chat_locked_identity",
-  MESSAGES: "udm_chat_messages"
+  LOCKED_IDENTITY: "udm_chat_locked_identity"
 };
 
 function loadFromStorage(key, fallback) {
@@ -35,8 +34,51 @@ function loadFromStorage(key, fallback) {
   }
 }
 
+function mapUserRow(row) {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    displayName: row.display_name,
+    studentId: row.student_id,
+    college: row.college,
+    role: row.role,
+    avatarColor: row.avatar_color,
+    bannerTheme: row.banner_theme,
+    bio: row.bio || "",
+    online: row.online,
+    banUntil: row.ban_until,
+    banReason: row.ban_reason || ""
+  };
+}
+
+function mapMessageRow(row) {
+  return {
+    id: row.id,
+    senderId: row.sender_id,
+    senderName: row.sender_name,
+    senderFullName: row.sender_full_name,
+    senderCollege: row.sender_college,
+    senderRole: row.sender_role,
+    avatarColor: row.avatar_color,
+    text: row.text,
+    timestamp: row.timestamp
+  };
+}
+
+function mapReportRow(row) {
+  return {
+    id: row.id,
+    targetId: row.target_id,
+    targetName: row.target_name,
+    targetStudentId: row.target_student_id,
+    reporterName: row.reporter_name,
+    reasons: row.reasons || [],
+    otherReason: row.other_reason || "",
+    timestamp: row.timestamp
+  };
+}
+
 export default function App() {
-  // Persisted across page refreshes
   const [darkMode, setDarkMode] = useState(() =>
     loadFromStorage(STORAGE_KEYS.DARK_MODE, false)
   );
@@ -45,29 +87,23 @@ export default function App() {
   );
   const t = TRANSLATIONS[lang];
 
-  const [users, setUsers] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.USERS, INITIAL_USERS)
-  );
+  const [users, setUsers] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [reports, setReports] = useState([]);
+  const [feedbackList, setFeedbackList] = useState([]);
+
   const [currentUserId, setCurrentUserId] = useState(() =>
     loadFromStorage(STORAGE_KEYS.CURRENT_USER_ID, null)
   );
   const [lockedIdentity, setLockedIdentity] = useState(() =>
     loadFromStorage(STORAGE_KEYS.LOCKED_IDENTITY, null)
   );
-  const [messages, setMessages] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.MESSAGES, INITIAL_MESSAGES)
-  );
 
   const [activeTab, setActiveTab] = useState("chat");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
   const [activeAnnouncement, setActiveAnnouncement] = useState(null);
   const [adminSentToast, setAdminSentToast] = useState(false);
 
-  const [reports, setReports] = useState([]);
-  const [feedbackList, setFeedbackList] = useState([]);
-
-  // Sync persisted state to localStorage
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.DARK_MODE, JSON.stringify(darkMode));
   }, [darkMode]);
@@ -75,10 +111,6 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.LANG, JSON.stringify(lang));
   }, [lang]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
-  }, [users]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, JSON.stringify(currentUserId));
@@ -89,157 +121,262 @@ export default function App() {
   }, [lockedIdentity]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(messages));
-  }, [messages]);
+    async function fetchInitialData() {
+      const [usersRes, msgsRes, reportsRes, fbRes] = await Promise.all([
+        supabase.from("users").select("*").order("created_at", { ascending: true }),
+        supabase.from("messages").select("*").order("created_at", { ascending: true }),
+        supabase.from("reports").select("*").order("created_at", { ascending: false }),
+        supabase.from("feedback").select("*").order("created_at", { ascending: false })
+      ]);
+
+      if (usersRes.data) {
+        const mappedUsers = usersRes.data.map(mapUserRow);
+        setUsers(mappedUsers);
+        if (currentUserId && !mappedUsers.some((u) => u.id === currentUserId)) {
+          setCurrentUserId(null);
+        }
+      }
+      if (msgsRes.data) setMessages(msgsRes.data.map(mapMessageRow));
+      if (reportsRes.data) setReports(reportsRes.data.map(mapReportRow));
+      if (fbRes.data) setFeedbackList(fbRes.data);
+    }
+
+    fetchInitialData();
+
+    const channel = supabase
+      .channel("udm-global-realtime")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "users" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            setUsers((prev) =>
+              prev.some((u) => u.id === payload.new.id)
+                ? prev
+                : [...prev, mapUserRow(payload.new)]
+            );
+          } else if (payload.eventType === "UPDATE") {
+            setUsers((prev) =>
+              prev.map((u) => (u.id === payload.new.id ? mapUserRow(payload.new) : u))
+            );
+          } else if (payload.eventType === "DELETE") {
+            setUsers((prev) => prev.filter((u) => u.id !== payload.old.id));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "messages" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            setMessages((prev) =>
+              prev.some((m) => m.id === payload.new.id)
+                ? prev
+                : [...prev, mapMessageRow(payload.new)]
+            );
+          } else if (payload.eventType === "UPDATE") {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === payload.new.id ? mapMessageRow(payload.new) : m))
+            );
+          } else if (payload.eventType === "DELETE") {
+            setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "reports" },
+        (payload) => {
+          setReports((prev) =>
+            prev.some((r) => r.id === payload.new.id)
+              ? prev
+              : [mapReportRow(payload.new), ...prev]
+          );
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "feedback" },
+        (payload) => {
+          setFeedbackList((prev) =>
+            prev.some((f) => f.id === payload.new.id) ? prev : [payload.new, ...prev]
+          );
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "announcements" },
+        (payload) => {
+          setActiveAnnouncement({
+            text: payload.new.text,
+            author: payload.new.author,
+            time: payload.new.time
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const currentUser = users.find((u) => u.id === currentUserId) || null;
   const onlineCount = users.filter((u) => u.online).length;
   const isCurrentlyBanned =
     currentUser?.banUntil && new Date(currentUser.banUntil).getTime() > Date.now();
 
-  const handleLoginSuccess = ({ fullName, studentId, college, role }) => {
+  const handleLoginSuccess = async ({ fullName, studentId, college, role }) => {
     setLockedIdentity({ studentId, college });
 
-    const newUser = {
-      id: `u-${Date.now()}`,
-      fullName,
-      displayName: fullName,
-      studentId,
+    const newId = `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const newUserRow = {
+      id: newId,
+      full_name: fullName,
+      display_name: fullName,
+      student_id: studentId,
       college,
       role,
-      avatarColor: role === "Admin" ? "bg-amber-500" : "bg-emerald-600",
-      bannerTheme:
+      avatar_color: role === "Admin" ? "bg-amber-500" : "bg-emerald-600",
+      banner_theme:
         role === "Admin"
           ? "from-amber-500 to-orange-700"
           : "from-emerald-600 to-teal-800",
       bio: `Proud Merlion from ${college}.`,
       online: true,
-      banUntil: null,
-      banReason: ""
+      ban_until: null,
+      ban_reason: ""
     };
 
-    setUsers((prev) => [...prev, newUser]);
-    setCurrentUserId(newUser.id);
-    setActiveTab("chat");
-    setMobileMenuOpen(false);
+    const { error } = await supabase.from("users").insert(newUserRow);
+    if (!error) {
+      setUsers((prev) =>
+        prev.some((u) => u.id === newId) ? prev : [...prev, mapUserRow(newUserRow)]
+      );
+      setCurrentUserId(newId);
+      setActiveTab("chat");
+      setMobileMenuOpen(false);
+    } else {
+      console.error("Login insert failed:", error.message);
+    }
   };
 
-  const handleSendMessage = (text) => {
+  const handleSendMessage = async (text) => {
     if (!currentUser) return;
     const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `m-${Date.now()}`,
-        senderId: currentUser.id,
-        senderName: currentUser.displayName,
-        senderFullName: currentUser.fullName,
-        senderCollege: currentUser.college,
-        senderRole: currentUser.role,
-        avatarColor: currentUser.avatarColor,
-        text,
-        timestamp: timeStr
-      }
-    ]);
+    const msgRow = {
+      id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sender_id: currentUser.id,
+      sender_name: currentUser.displayName,
+      sender_full_name: currentUser.fullName,
+      sender_college: currentUser.college,
+      sender_role: currentUser.role,
+      avatar_color: currentUser.avatarColor,
+      text,
+      timestamp: timeStr
+    };
+
+    await supabase.from("messages").insert(msgRow);
   };
 
-  const handleUpdateProfile = ({ displayName, bio, avatarColor, bannerTheme }) => {
+  const handleUpdateProfile = async ({ displayName, bio, avatarColor, bannerTheme }) => {
     if (!currentUser) return;
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === currentUser.id
-          ? { ...u, displayName, bio, avatarColor, bannerTheme }
-          : u
-      )
-    );
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.senderId === currentUser.id
-          ? { ...m, senderName: displayName, avatarColor }
-          : m
-      )
-    );
+    await supabase
+      .from("users")
+      .update({
+        display_name: displayName,
+        bio,
+        avatar_color: avatarColor,
+        banner_theme: bannerTheme
+      })
+      .eq("id", currentUser.id);
+
+    await supabase
+      .from("messages")
+      .update({
+        sender_name: displayName,
+        avatar_color: avatarColor
+      })
+      .eq("sender_id", currentUser.id);
   };
 
-  const handleBroadcast = (text) => {
+  const handleBroadcast = async (text) => {
     if (!currentUser) return;
-    setActiveAnnouncement({
+    const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+    await supabase.from("announcements").insert({
+      id: `ann-${Date.now()}`,
       text,
       author: currentUser.displayName,
-      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      time: timeStr
     });
 
     setAdminSentToast(true);
     setTimeout(() => setAdminSentToast(false), 3500);
   };
 
-  const handleReportUser = ({ targetUser, reasons, otherReason }) => {
+  const handleReportUser = async ({ targetUser, reasons, otherReason }) => {
     if (!currentUser) return;
-    setReports((prev) => [
-      {
-        id: `rep-${Date.now()}`,
-        targetId: targetUser.id,
-        targetName: targetUser.displayName,
-        targetStudentId: targetUser.studentId,
-        reporterName: currentUser.displayName,
-        reasons,
-        otherReason,
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      },
-      ...prev
-    ]);
+    await supabase.from("reports").insert({
+      id: `rep-${Date.now()}`,
+      target_id: targetUser.id,
+      target_name: targetUser.displayName,
+      target_student_id: targetUser.studentId,
+      reporter_name: currentUser.displayName,
+      reasons,
+      other_reason: otherReason,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    });
   };
 
-  const handleSubmitFeedback = (text) => {
+  const handleSubmitFeedback = async (text) => {
     if (!currentUser) return;
-    setFeedbackList((prev) => [
-      {
-        id: `fb-${Date.now()}`,
-        author: `${currentUser.displayName} (${currentUser.college})`,
-        text,
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      },
-      ...prev
-    ]);
+    await supabase.from("feedback").insert({
+      id: `fb-${Date.now()}`,
+      author: `${currentUser.displayName} (${currentUser.college})`,
+      text,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    });
   };
 
-  const handleBanUser = (targetUserId, duration, unit, reason) => {
+  const handleBanUser = async (targetUserId, duration, unit, reason) => {
     let multiplierMs = 60 * 1000;
     if (unit === "hours") multiplierMs = 60 * 60 * 1000;
     if (unit === "days") multiplierMs = 24 * 60 * 60 * 1000;
 
     const banUntilIso = new Date(Date.now() + duration * multiplierMs).toISOString();
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === targetUserId
-          ? {
-              ...u,
-              banUntil: banUntilIso,
-              banReason: reason || "Community Guidelines Violation"
-            }
-          : u
-      )
-    );
+    await supabase
+      .from("users")
+      .update({
+        ban_until: banUntilIso,
+        ban_reason: reason || "Community Guidelines Violation"
+      })
+      .eq("id", targetUserId);
   };
 
-  const handleUnbanUser = (targetId) => {
-    setUsers((prev) =>
-      prev.map((u) => (u.id === targetId ? { ...u, banUntil: null, banReason: "" } : u))
-    );
+  const handleUnbanUser = async (targetId) => {
+    await supabase
+      .from("users")
+      .update({ ban_until: null, ban_reason: "" })
+      .eq("id", targetId);
   };
 
-  const handleUpdateStudentId = (targetId, newStudentId) => {
-    setUsers((prev) =>
-      prev.map((u) => (u.id === targetId ? { ...u, studentId: newStudentId } : u))
-    );
+  const handleUpdateStudentId = async (targetId, newStudentId) => {
+    await supabase
+      .from("users")
+      .update({ student_id: newStudentId })
+      .eq("id", targetId);
+
     if (currentUser && targetId === currentUser.id) {
       setLockedIdentity((prev) => (prev ? { ...prev, studentId: newStudentId } : prev));
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (currentUser) {
       const leavingId = currentUser.id;
+      await supabase.from("messages").delete().eq("sender_id", leavingId);
+      await supabase.from("users").delete().eq("id", leavingId);
       setUsers((prev) => prev.filter((u) => u.id !== leavingId));
       setMessages((prev) => prev.filter((m) => m.senderId !== leavingId));
     }
