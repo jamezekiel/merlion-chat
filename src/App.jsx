@@ -227,8 +227,6 @@ export default function App() {
     currentUser?.banUntil && new Date(currentUser.banUntil).getTime() > Date.now();
 
   const handleLoginSuccess = async ({ fullName, studentId, college, role }) => {
-    setLockedIdentity({ studentId, college });
-
     const newId = `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newUserRow = {
       id: newId,
@@ -249,16 +247,18 @@ export default function App() {
     };
 
     const { error } = await supabase.from("users").insert(newUserRow);
-    if (!error) {
-      setUsers((prev) =>
-        prev.some((u) => u.id === newId) ? prev : [...prev, mapUserRow(newUserRow)]
-      );
-      setCurrentUserId(newId);
-      setActiveTab("chat");
-      setMobileMenuOpen(false);
-    } else {
-      console.error("Login insert failed:", error.message);
+    if (error) {
+      return error.message;
     }
+
+    setLockedIdentity({ studentId, college });
+    setUsers((prev) =>
+      prev.some((u) => u.id === newId) ? prev : [...prev, mapUserRow(newUserRow)]
+    );
+    setCurrentUserId(newId);
+    setActiveTab("chat");
+    setMobileMenuOpen(false);
+    return null;
   };
 
   const handleSendMessage = async (text) => {
@@ -277,6 +277,11 @@ export default function App() {
     };
 
     await supabase.from("messages").insert(msgRow);
+  };
+
+  const handleDeleteMessage = async (messageId) => {
+    await supabase.from("messages").delete().eq("id", messageId);
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
   };
 
   const handleUpdateProfile = async ({ displayName, bio, avatarColor, bannerTheme }) => {
@@ -581,6 +586,7 @@ export default function App() {
                 currentUser={currentUser}
                 messages={messages}
                 onSendMessage={handleSendMessage}
+                onDeleteMessage={handleDeleteMessage}
                 onSubmitFeedback={handleSubmitFeedback}
                 isBanned={isCurrentlyBanned}
               />

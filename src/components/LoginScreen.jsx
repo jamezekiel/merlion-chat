@@ -43,8 +43,8 @@ export default function LoginScreen({
     if (loginRole === "Admin" && adminCode.trim() !== "UDM.ADMIN!PASSCODE") {
       setLoginError(
         lang === "EN"
-          ? "Invalid Admin Passcode. Use 'UDM.ADMIN!PASSCODE' for demo access."
-          : "Maling Admin Passcode. Gamitin ang 'UDM.ADMIN!PASSCODE' para sa demo."
+          ? "Invalid Admin Passcode."
+          : "Maling Admin Passcode."
       );
       return;
     }
