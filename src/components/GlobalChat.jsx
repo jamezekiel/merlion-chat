@@ -9,32 +9,37 @@ import {
   Trash2,
   Reply,
   SmilePlus,
-  Undo2
+  Undo2,
+  ShieldCheck,
+  Vote
 } from "lucide-react";
+import { CHAT_RULES_LIST } from "../data/constants";
 import { getTwoInitials, checkMessageViolation } from "../utils/helpers";
 
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "👏"];
 
 export default function GlobalChat({
   darkMode,
+  lang,
   t,
   currentUser,
   messages,
+  adminPolls,
   onSendMessage,
   onUnsendMessage,
   onDeleteMessage,
   onToggleReaction,
+  onVoteAdminPoll,
   onSubmitFeedback,
   isBanned,
 }) {
   const [chatInput, setChatInput] = useState("");
   const [filterAlert, setFilterAlert] = useState(false);
+  const [rulesModalOpen, setRulesModalOpen] = useState(false);
 
-  // Reply & Reaction Picker State
   const [replyingTo, setReplyingTo] = useState(null);
   const [openReactionPickerId, setOpenReactionPickerId] = useState(null);
 
-  // Feedback Popover State
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackText, setFeedbackText] = useState("");
   const [feedbackToast, setFeedbackToast] = useState(false);
@@ -77,7 +82,7 @@ export default function GlobalChat({
         darkMode ? "bg-slate-950" : "bg-slate-50"
       }`}
     >
-      {/* Top Safety Strip */}
+      {/* Top Safety Strip with Rules Hyperlink Pop-up */}
       <div
         className={`px-4 sm:px-6 py-2 text-xs flex items-center justify-between border-b shrink-0 ${
           darkMode
@@ -86,15 +91,73 @@ export default function GlobalChat({
         }`}
       >
         <span className="flex items-center gap-1.5 font-medium">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          {t.chatFriendlyBadge}
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{t.chatFriendlyBadge}</span>
         </span>
-        <span className="opacity-70 hidden sm:inline">
-          UDM Merlions Safe Space
-        </span>
+
+        <button
+          type="button"
+          onClick={() => setRulesModalOpen(true)}
+          className="underline font-semibold hover:opacity-80 cursor-pointer"
+        >
+          {t.viewRulesBtn}
+        </button>
       </div>
 
-      {/* Messages Feed */}
+      {/* Live Community Ban Poll Banner (Everyone can vote Yes/No) */}
+      {adminPolls && adminPolls.length > 0 && (
+        <div
+          className={`px-4 sm:px-8 py-2.5 border-b space-y-2 shrink-0 ${
+            darkMode
+              ? "bg-amber-950/30 border-amber-500/30 text-amber-200"
+              : "bg-amber-50 border-amber-200 text-amber-900"
+          }`}
+        >
+          {adminPolls.map((poll) => {
+            const votedYes = poll.votesYes?.includes(currentUser.id);
+            const votedNo = poll.votesNo?.includes(currentUser.id);
+            return (
+              <div
+                key={poll.id}
+                className="flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Vote className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span className="truncate">
+                    <strong>Ban Admin {poll.targetAdminName}?</strong> — "{poll.reason}"
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onVoteAdminPoll(poll.id, "yes")}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                      votedYes
+                        ? "bg-rose-600 text-white"
+                        : "bg-rose-500/15 text-rose-500 hover:bg-rose-500/25"
+                    }`}
+                  >
+                    Yes ({poll.votesYes?.length || 0})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onVoteAdminPoll(poll.id, "no")}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                      votedNo
+                        ? "bg-emerald-600 text-white"
+                        : "bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25"
+                    }`}
+                  >
+                    No ({poll.votesNo?.length || 0})
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Maximized Borderless Messages Feed */}
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 space-y-4">
         {messages.map((msg) => {
           const isOwn = msg.senderId === currentUser.id;
@@ -109,11 +172,20 @@ export default function GlobalChat({
               key={msg.id}
               className={`flex items-start gap-3 group ${isOwn ? "flex-row-reverse" : ""}`}
             >
-              <div
-                className={`w-9 h-9 rounded-xl ${msg.avatarColor} text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs`}
-              >
-                {getTwoInitials(msg.senderFullName)}
-              </div>
+              {/* Avatar Photo or 2-Letter Initials */}
+              {msg.avatarPhoto ? (
+                <img
+                  src={msg.avatarPhoto}
+                  alt={msg.senderName}
+                  className="w-9 h-9 rounded-xl object-cover shrink-0 shadow-xs"
+                />
+              ) : (
+                <div
+                  className={`w-9 h-9 rounded-xl ${msg.avatarColor} text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs`}
+                >
+                  {getTwoInitials(msg.senderFullName)}
+                </div>
+              )}
 
               <div
                 className={`max-w-[82%] sm:max-w-[65%] ${
@@ -132,7 +204,7 @@ export default function GlobalChat({
                   </span>
                 </div>
 
-                {/* Quoted Reply Context (if message was a reply) */}
+                {/* Quoted Reply Snippet */}
                 {!isUnsent && msg.replyTo && (
                   <div
                     className={`mb-1 px-3 py-1.5 rounded-xl text-xs border-l-2 max-w-full ${
@@ -148,7 +220,6 @@ export default function GlobalChat({
                   </div>
                 )}
 
-                {/* Message Bubble + Action Toggles */}
                 <div
                   className={`relative flex items-center gap-1.5 ${
                     isOwn ? "flex-row-reverse" : ""
@@ -178,10 +249,9 @@ export default function GlobalChat({
                     </div>
                   )}
 
-                  {/* Action Buttons: React Toggle, Reply Toggle, Unsend (Own), Hard Delete (Admin) */}
+                  {/* React, Reply, Unsend (Own), Delete (Admin) */}
                   {!isUnsent && (
                     <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition shrink-0">
-                      {/* React Toggle Button */}
                       <button
                         type="button"
                         onClick={() =>
@@ -195,7 +265,6 @@ export default function GlobalChat({
                         <SmilePlus className="w-3.5 h-3.5" />
                       </button>
 
-                      {/* Reply Toggle Button */}
                       <button
                         type="button"
                         onClick={() =>
@@ -219,7 +288,6 @@ export default function GlobalChat({
                         <Reply className="w-3.5 h-3.5" />
                       </button>
 
-                      {/* Unsend Button (Own Messages Only) */}
                       {isOwn && (
                         <button
                           type="button"
@@ -231,7 +299,6 @@ export default function GlobalChat({
                         </button>
                       )}
 
-                      {/* Hard Delete Button (Admin Only) */}
                       {currentUser.role === "Admin" && (
                         <button
                           type="button"
@@ -245,7 +312,6 @@ export default function GlobalChat({
                     </div>
                   )}
 
-                  {/* Quick Emoji Picker Popover */}
                   {openReactionPickerId === msg.id && !isUnsent && (
                     <div
                       className={`absolute -top-10 ${
@@ -278,7 +344,7 @@ export default function GlobalChat({
                   )}
                 </div>
 
-                {/* Active Reaction Badges (Click to Toggle) */}
+                {/* Reaction Badges */}
                 {!isUnsent && reactionEntries.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1 mt-1 px-1">
                     {reactionEntries.map(([emoji, userIds]) => {
@@ -304,8 +370,9 @@ export default function GlobalChat({
                   </div>
                 )}
 
-                <span className="text-[10px] opacity-55 mt-1 px-1">
-                  {msg.senderCollege}
+                {/* Block Section ONLY under message bubble (College Dept & Student ID hidden) */}
+                <span className="text-[10px] font-mono opacity-60 mt-1 px-1">
+                  {msg.senderBlockSection || "Merlion"}
                 </span>
               </div>
             </div>
@@ -387,7 +454,7 @@ export default function GlobalChat({
         </div>
       )}
 
-      {/* Reply Preview Strip Above Composer */}
+      {/* Reply Preview Strip */}
       {replyingTo && !isBanned && (
         <div
           className={`px-4 sm:px-8 py-2 border-t flex items-center justify-between text-xs shrink-0 ${
@@ -412,7 +479,7 @@ export default function GlobalChat({
         </div>
       )}
 
-      {/* Banned Lockout OR Full-Width Message Composer */}
+      {/* Banned Lockout OR Message Composer */}
       {isBanned ? (
         <div className="p-4 bg-rose-500/10 border-t border-rose-500/30 text-rose-500 text-sm shrink-0">
           <div className="font-bold flex items-center gap-2">
@@ -454,6 +521,47 @@ export default function GlobalChat({
             <span className="hidden sm:inline">{t.send}</span>
           </button>
         </form>
+      )}
+
+      {/* Numbered Rules Agreement Modal inside Global Chat */}
+      {rulesModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div
+            className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl ${
+              darkMode
+                ? "bg-slate-900 border-emerald-500/40 text-white"
+                : "bg-white border-emerald-200 text-slate-900"
+            }`}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold">
+                <ShieldCheck className="w-5 h-5" />
+                <h3>{t.rulesModalTitle}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRulesModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-slate-500/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <ol className="list-decimal list-inside space-y-2.5 text-xs sm:text-sm leading-relaxed opacity-90">
+              {CHAT_RULES_LIST[lang].map((rule, idx) => (
+                <li key={idx}>{rule}</li>
+              ))}
+            </ol>
+
+            <button
+              type="button"
+              onClick={() => setRulesModalOpen(false)}
+              className="mt-5 w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,4 +1,3 @@
-// Strictly extracts ONLY the first two initials (e.g., "James Ezekiel Cruz" -> "JE")
 export function getTwoInitials(name) {
   if (!name || !name.trim()) return "UM";
   const parts = name.trim().split(/\s+/);
@@ -17,7 +16,6 @@ const BANNED_WORDS = [
 
 export function checkMessageViolation(text) {
   const lower = text.toLowerCase();
-  // Normalizes spaced-out letters and symbol substitutions (e.g., "f.u.c.k" or "g a g o")
   const normalized = lower
     .replace(/[@4]/g, "a")
     .replace(/[3]/g, "e")
@@ -33,4 +31,35 @@ export function checkMessageViolation(text) {
     }
   }
   return false;
+}
+
+// Compresses mobile/desktop uploaded photos via HTML5 Canvas so Supabase stays fast
+export function compressImageFile(file, maxWidth = 300, quality = 0.72) {
+  return new Promise((resolve) => {
+    if (!file) return resolve("");
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let width = img.width;
+        let height = img.height;
+
+        if (width > maxWidth) {
+          height = Math.round((height * maxWidth) / width);
+          width = maxWidth;
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => resolve("");
+      img.src = event.target.result;
+    };
+    reader.onerror = () => resolve("");
+    reader.readAsDataURL(file);
+  });
 }

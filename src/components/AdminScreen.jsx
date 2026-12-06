@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { Megaphone, ShieldAlert, Edit3, Check, Flag, MessageSquarePlus, Trash2 } from 'lucide-react';
+import {
+  Megaphone,
+  ShieldAlert,
+  Edit3,
+  Check,
+  Flag,
+  MessageSquarePlus,
+  Trash2,
+  Vote,
+  X
+} from 'lucide-react';
 
 export default function AdminScreen({
   darkMode,
@@ -7,16 +17,19 @@ export default function AdminScreen({
   currentUser,
   users,
   reports,
+  adminPolls,
   feedbackList,
   onBroadcast,
   onClearAllChat,
+  onDeleteReport,
+  onResolveAdminPoll,
   onBanUser,
   onUnbanUser,
   onUpdateStudentId
 }) {
   const [announcementDraft, setAnnouncementDraft] = useState("");
   const [selectedTargetUserId, setSelectedTargetUserId] = useState("");
-  const [banDurationVal, setBanDurationVal] = useState(5);
+  const [banDurationVal, setBanDurationVal] = useState(1); // Default changed from 5 to 1
   const [banUnit, setBanUnit] = useState("minutes");
   const [banReasonInput, setBanReasonInput] = useState("Evaded chat filter / disrespectful behavior");
 
@@ -34,7 +47,7 @@ export default function AdminScreen({
   const handleBanSubmit = (e) => {
     e.preventDefault();
     if (!selectedTargetUserId) return;
-    const clampedDuration = Math.min(9999999, Math.max(5, Number(banDurationVal) || 5));
+    const clampedDuration = Math.min(9999999, Math.max(1, Number(banDurationVal) || 1));
     onBanUser(selectedTargetUserId, clampedDuration, banUnit, banReasonInput.trim());
   };
 
@@ -70,7 +83,6 @@ export default function AdminScreen({
             <h3>{t.postAnnouncement}</h3>
           </div>
 
-          {/* Full Delete / Clear All Chat Button */}
           <button
             type="button"
             onClick={handleClearChatClick}
@@ -108,7 +120,87 @@ export default function AdminScreen({
         </form>
       </div>
 
-      {/* 2. Admin-Only Student Reports Inbox */}
+      {/* 2. Co-Admin Ban Polls Decision Box */}
+      <div
+        className={`rounded-2xl border p-5 ${
+          darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
+        }`}
+      >
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2 text-amber-500 font-bold">
+            <Vote className="w-5 h-5" />
+            <h3>{t.adminPollsInboxTitle}</h3>
+          </div>
+          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-500">
+            {adminPolls.length}
+          </span>
+        </div>
+
+        {adminPolls.length === 0 ? (
+          <p className="text-xs opacity-60">{t.noPolls}</p>
+        ) : (
+          <div className="space-y-3">
+            {adminPolls.map((poll) => {
+              const yesCount = poll.votesYes?.length || 0;
+              const noCount = poll.votesNo?.length || 0;
+              const isSelfPolled = poll.targetAdminId === currentUser.id;
+
+              return (
+                <div
+                  key={poll.id}
+                  className={`p-4 rounded-xl border text-xs space-y-2 ${
+                    darkMode
+                      ? "bg-slate-800/50 border-amber-500/30"
+                      : "bg-amber-50/40 border-amber-200"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-amber-500">
+                      Target Admin: {poll.targetAdminName}
+                    </span>
+                    <span className="opacity-65">
+                      Started by {poll.createdByName} • {poll.timestamp}
+                    </span>
+                  </div>
+                  <p className="opacity-90 italic">"{poll.reason}"</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-500/20">
+                    <div className="flex items-center gap-3 font-semibold">
+                      <span className="text-rose-500">Yes (Ban): {yesCount}</span>
+                      <span className="text-emerald-500">No (Keep): {noCount}</span>
+                    </div>
+
+                    {/* Only a Co-Admin (not the polled Admin themselves) can make the final decision */}
+                    {isSelfPolled ? (
+                      <span className="text-[11px] opacity-60 italic">
+                        Awaiting Co-Admin decision
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onResolveAdminPoll(poll, false)}
+                          className="px-3 py-1.5 rounded-lg border border-slate-500/30 hover:bg-slate-500/10 font-semibold cursor-pointer"
+                        >
+                          {t.dismissPoll}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onResolveAdminPoll(poll, true)}
+                          className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                        >
+                          {t.confirmBanAdmin}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* 3. Admin-Only Student Reports Inbox (With Individual Remove Button) */}
       <div
         className={`rounded-2xl border p-5 ${
           darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
@@ -139,9 +231,21 @@ export default function AdminScreen({
                   <span className="font-bold text-rose-500">
                     Reported: {rep.targetName} ({rep.targetStudentId})
                   </span>
-                  <span className="opacity-60">
-                    By {rep.reporterName} • {rep.timestamp}
-                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <span className="opacity-60">
+                      By {rep.reporterName} • {rep.timestamp}
+                    </span>
+                    {/* Individual Remove Button for Student Reports */}
+                    <button
+                      type="button"
+                      onClick={() => onDeleteReport(rep.id)}
+                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/15 transition cursor-pointer"
+                      title={t.removeReport}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 {rep.reasons.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
@@ -164,7 +268,7 @@ export default function AdminScreen({
         )}
       </div>
 
-      {/* 3. Moderation, Custom Duration Bans (5 - 9,999,999), and Student ID Overrides */}
+      {/* 4. Moderation, Custom Duration Bans (Default 1 - 9,999,999), and Student ID Overrides */}
       <div
         className={`rounded-2xl border p-5 ${
           darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
@@ -211,7 +315,7 @@ export default function AdminScreen({
             </label>
             <input
               type="number"
-              min={5}
+              min={1}
               max={9999999}
               value={banDurationVal}
               onChange={(e) => setBanDurationVal(e.target.value)}
@@ -281,7 +385,9 @@ export default function AdminScreen({
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-sm">{u.displayName}</span>
-                    <span className="text-xs opacity-60">({u.fullName})</span>
+                    <span className="text-xs opacity-60">
+                      ({u.fullName} • {u.blockSection})
+                    </span>
                     {banned && (
                       <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-500/20 text-rose-500">
                         BANNED
@@ -347,7 +453,7 @@ export default function AdminScreen({
         </div>
       </div>
 
-      {/* 4. Student Improvement Feedback Inbox */}
+      {/* 5. Student Improvement Feedback Inbox */}
       <div
         className={`rounded-2xl border p-5 ${
           darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
