@@ -28,7 +28,7 @@ export default function StudentDashboard({
   onStartAdminPoll
 }) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [inspectedUser, setInspectedUser] = useState(null);
+  const [inspectedUserId, setInspectedUserId] = useState(null);
 
   const [isReporting, setIsReporting] = useState(false);
   const [selectedReasons, setSelectedReasons] = useState([]);
@@ -39,8 +39,12 @@ export default function StudentDashboard({
   const [pollOtherReason, setPollOtherReason] = useState("");
 
   const [actionToast, setActionToast] = useState("");
+  const [errorToast, setErrorToast] = useState("");
 
   const isViewerAdmin = currentUser?.role === "Admin";
+
+  // Always read the latest user object from `users` so live photo/banner updates reflect immediately
+  const inspectedUser = users.find((u) => u.id === inspectedUserId) || null;
 
   const filteredUsers = users.filter((u) => {
     const q = searchQuery.toLowerCase();
@@ -54,7 +58,7 @@ export default function StudentDashboard({
   });
 
   const openProfileModal = (student) => {
-    setInspectedUser(student);
+    setInspectedUserId(student.id);
     setIsReporting(false);
     setIsPollingAdmin(false);
     setSelectedReasons([]);
@@ -89,7 +93,7 @@ export default function StudentDashboard({
     setIsReporting(false);
     setSelectedReasons([]);
     setOtherReason("");
-    setInspectedUser(null);
+    setInspectedUserId(null);
     setActionToast(t.reportSubmittedToast);
     setTimeout(() => setActionToast(""), 3500);
   };
@@ -99,16 +103,22 @@ export default function StudentDashboard({
     if (!inspectedUser || inspectedUser.role !== "Admin") return;
     if (pollReasons.length === 0 && !pollOtherReason.trim()) return;
 
-    await onStartAdminPoll({
+    const pollError = await onStartAdminPoll({
       targetAdmin: inspectedUser,
       reasons: pollReasons,
       otherReason: pollOtherReason.trim()
     });
 
+    if (pollError) {
+      setErrorToast(`Poll Error: ${pollError}`);
+      setTimeout(() => setErrorToast(""), 4500);
+      return;
+    }
+
     setIsPollingAdmin(false);
     setPollReasons([]);
     setPollOtherReason("");
-    setInspectedUser(null);
+    setInspectedUserId(null);
     setActionToast(t.pollStartedToast);
     setTimeout(() => setActionToast(""), 3500);
   };
@@ -119,6 +129,12 @@ export default function StudentDashboard({
         <div className="p-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-2 shadow-md">
           <CheckCircle2 className="w-4 h-4" />
           <span>{actionToast}</span>
+        </div>
+      )}
+
+      {errorToast && (
+        <div className="p-3 rounded-xl bg-rose-600 text-white text-xs font-semibold shadow-md">
+          {errorToast}
         </div>
       )}
 
@@ -137,66 +153,87 @@ export default function StudentDashboard({
         />
       </div>
 
+      {/* Student Cards Grid (Shows Live Avatar Photo & Banner Photo) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredUsers.map((student) => (
           <div
             key={student.id}
-            className={`rounded-2xl border p-4 flex flex-col justify-between transition hover:shadow-md ${
+            className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition hover:shadow-md ${
               darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200"
             }`}
           >
             <div>
-              <div className="flex items-center gap-3">
-                {student.avatarPhoto ? (
+              {/* Mini Card Banner (Uploaded Photo or Gradient Theme) */}
+              <div className={`h-16 bg-linear-to-r ${student.bannerTheme} relative overflow-hidden`}>
+                {student.bannerPhoto && (
                   <img
-                    src={student.avatarPhoto}
-                    alt={student.displayName}
-                    className="w-12 h-12 rounded-xl object-cover shrink-0 shadow-xs"
+                    src={student.bannerPhoto}
+                    alt={`${student.displayName} banner`}
+                    className="w-full h-full object-cover"
                   />
-                ) : (
-                  <div
-                    className={`w-12 h-12 rounded-xl ${student.avatarColor} text-white font-extrabold flex items-center justify-center shrink-0`}
-                  >
-                    {getTwoInitials(student.fullName)}
-                  </div>
                 )}
-
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="font-bold text-sm truncate">{student.displayName}</h3>
-                    {student.role === "Admin" && (
-                      <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-500">
-                        ADMIN
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs font-mono opacity-75">
-                    {student.blockSection || "No Block"}
-                    {isViewerAdmin ? ` • ${student.studentId}` : ""}
-                  </p>
-                </div>
               </div>
 
-              <p className="mt-3 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                {student.college}
-              </p>
-              <p className="mt-1.5 text-xs opacity-75 line-clamp-2">{student.bio}</p>
+              <div className="px-4 pb-4">
+                <div className="flex items-end gap-3 -mt-6 relative z-10">
+                  {student.avatarPhoto ? (
+                    <img
+                      src={student.avatarPhoto}
+                      alt={student.displayName}
+                      className={`w-12 h-12 rounded-xl object-cover shrink-0 border-2 shadow-xs ${
+                        darkMode ? "border-slate-900" : "border-white"
+                      }`}
+                    />
+                  ) : (
+                    <div
+                      className={`w-12 h-12 rounded-xl ${student.avatarColor} text-white font-extrabold flex items-center justify-center shrink-0 border-2 ${
+                        darkMode ? "border-slate-900" : "border-white"
+                      }`}
+                    >
+                      {getTwoInitials(student.fullName)}
+                    </div>
+                  )}
+
+                  <div className="min-w-0 pb-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="font-bold text-sm truncate">{student.displayName}</h3>
+                      {student.role === "Admin" && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-500">
+                          ADMIN
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-mono opacity-75">
+                      {student.blockSection || "No Block"}
+                      {isViewerAdmin ? ` • ${student.studentId}` : ""}
+                    </p>
+                  </div>
+                </div>
+
+                <p className="mt-3 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  {student.college}
+                </p>
+                <p className="mt-1.5 text-xs opacity-75 line-clamp-2">{student.bio}</p>
+              </div>
             </div>
 
-            <button
-              onClick={() => openProfileModal(student)}
-              className={`mt-4 w-full py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                darkMode
-                  ? "border-slate-700 hover:bg-slate-800"
-                  : "border-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              {t.viewProfile}
-            </button>
+            <div className="px-4 pb-4">
+              <button
+                onClick={() => openProfileModal(student)}
+                className={`w-full py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  darkMode
+                    ? "border-slate-700 hover:bg-slate-800"
+                    : "border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {t.viewProfile}
+              </button>
+            </div>
           </div>
         ))}
       </div>
 
+      {/* Read-Only Student Profile Modal + Report / Admin Ban Poll Drawer */}
       {inspectedUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto">
           <div
@@ -215,7 +252,7 @@ export default function StudentDashboard({
                 />
               )}
               <button
-                onClick={() => setInspectedUser(null)}
+                onClick={() => setInspectedUserId(null)}
                 className="absolute top-3 right-3 p-1.5 rounded-full bg-black/50 text-white hover:bg-black/70 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -390,7 +427,6 @@ export default function StudentDashboard({
                   </div>
                 </form>
               ) : (
-                /* Start Admin Ban Poll Form with Reason Checkboxes + Other Reason Option */
                 <form
                   onSubmit={handlePollSubmit}
                   className={`mt-4 p-4 rounded-xl border space-y-3 ${

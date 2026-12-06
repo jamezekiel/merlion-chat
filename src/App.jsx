@@ -101,10 +101,10 @@ function mapPollRow(row) {
     targetAdminId: row.target_admin_id,
     targetAdminName: row.target_admin_name,
     createdByName: row.created_by_name,
-    reasons: row.reasons || [],
+    reasons: Array.isArray(row.reasons) ? row.reasons : [],
     otherReason: row.other_reason || "",
-    votesYes: row.votes_yes || [],
-    votesNo: row.votes_no || [],
+    votesYes: Array.isArray(row.votes_yes) ? row.votes_yes : [],
+    votesNo: Array.isArray(row.votes_no) ? row.votes_no : [],
     status: row.status || "open",
     timestamp: row.timestamp
   };
@@ -146,7 +146,6 @@ export default function App() {
     localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, JSON.stringify(currentUserId));
   }, [currentUserId]);
 
-  // Automatically remove user from Supabase when closing the browser tab/window
   useEffect(() => {
     if (!currentUserId) return;
 
@@ -314,7 +313,6 @@ export default function App() {
   const handleLoginSuccess = async ({ fullName, studentId, blockSection, college, role }) => {
     const deviceToken = getDeviceToken();
 
-    // Enforce 1 active account per device/Chrome AND per Student ID
     const { data: existingSession } = await supabase
       .from("users")
       .select("id")
@@ -445,6 +443,7 @@ export default function App() {
       .eq("id", messageId);
   };
 
+  // Immediately update local users & messages state + persist photos/banner to Supabase
   const handleUpdateProfile = async ({
     displayName,
     bio,
@@ -454,6 +453,37 @@ export default function App() {
     bannerPhoto
   }) => {
     if (!currentUser) return;
+
+    // Optimistic immediate update so Student Dashboard & Global Chat show new photos instantly
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.id === currentUser.id
+          ? {
+              ...u,
+              displayName,
+              bio,
+              avatarColor,
+              bannerTheme,
+              avatarPhoto,
+              bannerPhoto
+            }
+          : u
+      )
+    );
+
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.senderId === currentUser.id
+          ? {
+              ...m,
+              senderName: displayName,
+              avatarColor,
+              avatarPhoto
+            }
+          : m
+      )
+    );
+
     await supabase
       .from("users")
       .update({
@@ -511,7 +541,7 @@ export default function App() {
   };
 
   const handleStartAdminPoll = async ({ targetAdmin, reasons, otherReason }) => {
-    if (!currentUser || targetAdmin.role !== "Admin") return;
+    if (!currentUser || targetAdmin.role !== "Admin") return "Invalid Admin target.";
     const pollRow = {
       id: `poll-${Date.now()}`,
       target_admin_id: targetAdmin.id,
@@ -526,11 +556,14 @@ export default function App() {
     };
 
     const { error } = await supabase.from("admin_polls").insert(pollRow);
-    if (!error) {
-      setAdminPolls((prev) =>
-        prev.some((p) => p.id === pollRow.id) ? prev : [mapPollRow(pollRow), ...prev]
-      );
+    if (error) {
+      return error.message;
     }
+
+    setAdminPolls((prev) =>
+      prev.some((p) => p.id === pollRow.id) ? prev : [mapPollRow(pollRow), ...prev]
+    );
+    return null;
   };
 
   const handleVoteAdminPoll = async (pollId, voteChoice) => {
@@ -550,10 +583,14 @@ export default function App() {
       )
     );
 
-    await supabase
+    const { error } = await supabase
       .from("admin_polls")
       .update({ votes_yes: updatedYes, votes_no: updatedNo })
       .eq("id", pollId);
+
+    if (error) {
+      console.error("Vote update failed:", error.message);
+    }
   };
 
   const handleResolveAdminPoll = async (poll, shouldBan) => {
