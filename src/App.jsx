@@ -22,7 +22,7 @@ const STORAGE_KEYS = {
   DARK_MODE: "udm_chat_dark_mode",
   LANG: "udm_chat_lang",
   CURRENT_USER_ID: "udm_chat_current_user_id",
-  LOCKED_IDENTITY: "udm_chat_locked_identity"
+  DEVICE_TOKEN: "udm_chat_device_token"
 };
 
 function loadFromStorage(key, fallback) {
@@ -34,16 +34,28 @@ function loadFromStorage(key, fallback) {
   }
 }
 
+function getDeviceToken() {
+  let token = localStorage.getItem(STORAGE_KEYS.DEVICE_TOKEN);
+  if (!token) {
+    token = `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(STORAGE_KEYS.DEVICE_TOKEN, token);
+  }
+  return token;
+}
+
 function mapUserRow(row) {
   return {
     id: row.id,
     fullName: row.full_name,
     displayName: row.display_name,
     studentId: row.student_id,
+    blockSection: row.block_section || "",
     college: row.college,
     role: row.role,
     avatarColor: row.avatar_color,
     bannerTheme: row.banner_theme,
+    avatarPhoto: row.avatar_photo || "",
+    bannerPhoto: row.banner_photo || "",
     bio: row.bio || "",
     online: row.online,
     banUntil: row.ban_until,
@@ -57,9 +69,11 @@ function mapMessageRow(row) {
     senderId: row.sender_id,
     senderName: row.sender_name,
     senderFullName: row.sender_full_name,
+    senderBlockSection: row.sender_block_section || "",
     senderCollege: row.sender_college,
     senderRole: row.sender_role,
     avatarColor: row.avatar_color,
+    avatarPhoto: row.avatar_photo || "",
     text: row.text,
     timestamp: row.timestamp,
     unsent: Boolean(row.unsent),
@@ -81,6 +95,20 @@ function mapReportRow(row) {
   };
 }
 
+function mapPollRow(row) {
+  return {
+    id: row.id,
+    targetAdminId: row.target_admin_id,
+    targetAdminName: row.target_admin_name,
+    createdByName: row.created_by_name,
+    reason: row.reason,
+    votesYes: row.votes_yes || [],
+    votesNo: row.votes_no || [],
+    status: row.status || "open",
+    timestamp: row.timestamp
+  };
+}
+
 export default function App() {
   const [darkMode, setDarkMode] = useState(() =>
     loadFromStorage(STORAGE_KEYS.DARK_MODE, false)
@@ -93,13 +121,11 @@ export default function App() {
   const [users, setUsers] = useState([]);
   const [messages, setMessages] = useState([]);
   const [reports, setReports] = useState([]);
+  const [adminPolls, setAdminPolls] = useState([]);
   const [feedbackList, setFeedbackList] = useState([]);
 
   const [currentUserId, setCurrentUserId] = useState(() =>
     loadFromStorage(STORAGE_KEYS.CURRENT_USER_ID, null)
-  );
-  const [lockedIdentity, setLockedIdentity] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.LOCKED_IDENTITY, null)
   );
 
   const [activeTab, setActiveTab] = useState("chat");
@@ -119,11 +145,7 @@ export default function App() {
     localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, JSON.stringify(currentUserId));
   }, [currentUserId]);
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.LOCKED_IDENTITY, JSON.stringify(lockedIdentity));
-  }, [lockedIdentity]);
-
-  // Auto-clean user on tab/browser close
+  // Automatically remove user from Supabase when closing the browser tab/window
   useEffect(() => {
     if (!currentUserId) return;
 
@@ -149,10 +171,15 @@ export default function App() {
 
   useEffect(() => {
     async function fetchInitialData() {
-      const [usersRes, msgsRes, reportsRes, fbRes] = await Promise.all([
+      const [usersRes, msgsRes, reportsRes, pollsRes, fbRes] = await Promise.all([
         supabase.from("users").select("*").order("created_at", { ascending: true }),
         supabase.from("messages").select("*").order("created_at", { ascending: true }),
         supabase.from("reports").select("*").order("created_at", { ascending: false }),
+        supabase
+          .from("admin_polls")
+          .select("*")
+          .eq("status", "open")
+          .order("created_at", { ascending: false }),
         supabase.from("feedback").select("*").order("created_at", { ascending: false })
       ]);
 
@@ -165,6 +192,7 @@ export default function App() {
       }
       if (msgsRes.data) setMessages(msgsRes.data.map(mapMessageRow));
       if (reportsRes.data) setReports(reportsRes.data.map(mapReportRow));
+      if (pollsRes.data) setAdminPolls(pollsRes.data.map(mapPollRow));
       if (fbRes.data) setFeedbackList(fbRes.data);
     }
 
@@ -214,13 +242,40 @@ export default function App() {
       )
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "reports" },
+        { event: "*", schema: "public", table: "reports" },
         (payload) => {
-          setReports((prev) =>
-            prev.some((r) => r.id === payload.new.id)
-              ? prev
-              : [mapReportRow(payload.new), ...prev]
-          );
+          if (payload.eventType === "INSERT") {
+            setReports((prev) =>
+              prev.some((r) => r.id === payload.new.id)
+                ? prev
+                : [mapReportRow(payload.new), ...prev]
+            );
+          } else if (payload.eventType === "DELETE") {
+            setReports((prev) => prev.filter((r) => r.id !== payload.old.id));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "admin_polls" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            setAdminPolls((prev) =>
+              prev.some((p) => p.id === payload.new.id)
+                ? prev
+                : [mapPollRow(payload.new), ...prev]
+            );
+          } else if (payload.eventType === "UPDATE") {
+            if (payload.new.status !== "open") {
+              setAdminPolls((prev) => prev.filter((p) => p.id !== payload.new.id));
+            } else {
+              setAdminPolls((prev) =>
+                prev.map((p) => (p.id === payload.new.id ? mapPollRow(payload.new) : p))
+              );
+            }
+          } else if (payload.eventType === "DELETE") {
+            setAdminPolls((prev) => prev.filter((p) => p.id !== payload.old.id));
+          }
         }
       )
       .on(
@@ -255,17 +310,20 @@ export default function App() {
   const isCurrentlyBanned =
     currentUser?.banUntil && new Date(currentUser.banUntil).getTime() > Date.now();
 
-  const handleLoginSuccess = async ({ fullName, studentId, college, role }) => {
-    const { data: existingUser } = await supabase
+  const handleLoginSuccess = async ({ fullName, studentId, blockSection, college, role }) => {
+    const deviceToken = getDeviceToken();
+
+    // Enforce 1 active account per device/Chrome AND per Student ID
+    const { data: existingSession } = await supabase
       .from("users")
       .select("id")
-      .eq("student_id", studentId)
+      .or(`student_id.eq.${studentId},device_token.eq.${deviceToken}`)
       .maybeSingle();
 
-    if (existingUser) {
+    if (existingSession) {
       return lang === "EN"
-        ? "This Student ID is already active on another tab or device. Please log out there first."
-        : "Aktibo na ang Student ID na ito sa ibang tab o device. Mag-log out muna roon.";
+        ? "This device or Student ID already has an active account. Please log out first."
+        : "May aktibong account na ang device o Student ID na ito. Mag-log out muna.";
     }
 
     const newId = `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -274,6 +332,8 @@ export default function App() {
       full_name: fullName,
       display_name: fullName,
       student_id: studentId,
+      device_token: deviceToken,
+      block_section: blockSection,
       college,
       role,
       avatar_color: role === "Admin" ? "bg-amber-500" : "bg-emerald-600",
@@ -281,7 +341,9 @@ export default function App() {
         role === "Admin"
           ? "from-amber-500 to-orange-700"
           : "from-emerald-600 to-teal-800",
-      bio: `Proud Merlion from ${college}.`,
+      avatar_photo: "",
+      banner_photo: "",
+      bio: `Proud Merlion from ${college} (${blockSection}).`,
       online: true,
       ban_until: null,
       ban_reason: ""
@@ -290,11 +352,10 @@ export default function App() {
     const { error } = await supabase.from("users").insert(newUserRow);
     if (error) {
       return error.code === "23505"
-        ? "This Student ID is already logged in."
+        ? "This device or Student ID already has an active account."
         : error.message;
     }
 
-    setLockedIdentity({ studentId, college });
     setUsers((prev) =>
       prev.some((u) => u.id === newId) ? prev : [...prev, mapUserRow(newUserRow)]
     );
@@ -312,9 +373,11 @@ export default function App() {
       sender_id: currentUser.id,
       sender_name: currentUser.displayName,
       sender_full_name: currentUser.fullName,
+      sender_block_section: currentUser.blockSection,
       sender_college: currentUser.college,
       sender_role: currentUser.role,
       avatar_color: currentUser.avatarColor,
+      avatar_photo: currentUser.avatarPhoto || "",
       text,
       timestamp: timeStr,
       unsent: false,
@@ -381,7 +444,14 @@ export default function App() {
       .eq("id", messageId);
   };
 
-  const handleUpdateProfile = async ({ displayName, bio, avatarColor, bannerTheme }) => {
+  const handleUpdateProfile = async ({
+    displayName,
+    bio,
+    avatarColor,
+    bannerTheme,
+    avatarPhoto,
+    bannerPhoto
+  }) => {
     if (!currentUser) return;
     await supabase
       .from("users")
@@ -389,7 +459,9 @@ export default function App() {
         display_name: displayName,
         bio,
         avatar_color: avatarColor,
-        banner_theme: bannerTheme
+        banner_theme: bannerTheme,
+        avatar_photo: avatarPhoto,
+        banner_photo: bannerPhoto
       })
       .eq("id", currentUser.id);
 
@@ -397,7 +469,8 @@ export default function App() {
       .from("messages")
       .update({
         sender_name: displayName,
-        avatar_color: avatarColor
+        avatar_color: avatarColor,
+        avatar_photo: avatarPhoto
       })
       .eq("sender_id", currentUser.id);
   };
@@ -418,7 +491,7 @@ export default function App() {
   };
 
   const handleReportUser = async ({ targetUser, reasons, otherReason }) => {
-    if (!currentUser) return;
+    if (!currentUser || targetUser.role === "Admin") return;
     await supabase.from("reports").insert({
       id: `rep-${Date.now()}`,
       target_id: targetUser.id,
@@ -431,11 +504,80 @@ export default function App() {
     });
   };
 
+  const handleDeleteReport = async (reportId) => {
+    await supabase.from("reports").delete().eq("id", reportId);
+    setReports((prev) => prev.filter((r) => r.id !== reportId));
+  };
+
+  const handleStartAdminPoll = async ({ targetAdmin, reason }) => {
+    if (!currentUser || targetAdmin.role !== "Admin") return;
+    const pollRow = {
+      id: `poll-${Date.now()}`,
+      target_admin_id: targetAdmin.id,
+      target_admin_name: targetAdmin.displayName,
+      created_by_name: currentUser.displayName,
+      reason,
+      votes_yes: [currentUser.id],
+      votes_no: [],
+      status: "open",
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    };
+
+    await supabase.from("admin_polls").insert(pollRow);
+  };
+
+  const handleVoteAdminPoll = async (pollId, voteChoice) => {
+    if (!currentUser) return;
+    const targetPoll = adminPolls.find((p) => p.id === pollId);
+    if (!targetPoll) return;
+
+    const cleanYes = (targetPoll.votesYes || []).filter((id) => id !== currentUser.id);
+    const cleanNo = (targetPoll.votesNo || []).filter((id) => id !== currentUser.id);
+
+    const updatedYes = voteChoice === "yes" ? [...cleanYes, currentUser.id] : cleanYes;
+    const updatedNo = voteChoice === "no" ? [...cleanNo, currentUser.id] : cleanNo;
+
+    setAdminPolls((prev) =>
+      prev.map((p) =>
+        p.id === pollId ? { ...p, votesYes: updatedYes, votesNo: updatedNo } : p
+      )
+    );
+
+    await supabase
+      .from("admin_polls")
+      .update({ votes_yes: updatedYes, votes_no: updatedNo })
+      .eq("id", pollId);
+  };
+
+  const handleResolveAdminPoll = async (poll, shouldBan) => {
+    if (!currentUser || currentUser.role !== "Admin") return;
+    if (poll.targetAdminId === currentUser.id) return;
+
+    if (shouldBan) {
+      const banUntilIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      await supabase
+        .from("users")
+        .update({
+          role: "Member",
+          ban_until: banUntilIso,
+          ban_reason: `Removed & banned via Community Poll (${poll.reason})`
+        })
+        .eq("id", poll.targetAdminId);
+    }
+
+    await supabase
+      .from("admin_polls")
+      .update({ status: shouldBan ? "banned" : "dismissed" })
+      .eq("id", poll.id);
+
+    setAdminPolls((prev) => prev.filter((p) => p.id !== poll.id));
+  };
+
   const handleSubmitFeedback = async (text) => {
     if (!currentUser) return;
     await supabase.from("feedback").insert({
       id: `fb-${Date.now()}`,
-      author: `${currentUser.displayName} (${currentUser.college})`,
+      author: `${currentUser.displayName} (${currentUser.blockSection} • ${currentUser.college})`,
       text,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     });
@@ -468,10 +610,6 @@ export default function App() {
       .from("users")
       .update({ student_id: newStudentId })
       .eq("id", targetId);
-
-    if (currentUser && targetId === currentUser.id) {
-      setLockedIdentity((prev) => (prev ? { ...prev, studentId: newStudentId } : prev));
-    }
   };
 
   const handleLogout = async () => {
@@ -513,7 +651,6 @@ export default function App() {
             darkMode={darkMode}
             lang={lang}
             t={t}
-            lockedIdentity={lockedIdentity}
             onLoginSuccess={handleLoginSuccess}
           />
         </div>
@@ -679,13 +816,16 @@ export default function App() {
             <main className="flex-1 flex flex-col w-full overflow-hidden">
               <GlobalChat
                 darkMode={darkMode}
+                lang={lang}
                 t={t}
                 currentUser={currentUser}
                 messages={messages}
+                adminPolls={adminPolls}
                 onSendMessage={handleSendMessage}
                 onUnsendMessage={handleUnsendMessage}
                 onDeleteMessage={handleDeleteMessage}
                 onToggleReaction={handleToggleReaction}
+                onVoteAdminPoll={handleVoteAdminPoll}
                 onSubmitFeedback={handleSubmitFeedback}
                 isBanned={isCurrentlyBanned}
               />
@@ -700,7 +840,9 @@ export default function App() {
                     t={t}
                     currentUser={currentUser}
                     users={users}
+                    adminPolls={adminPolls}
                     onReportUser={handleReportUser}
+                    onStartAdminPoll={handleStartAdminPoll}
                   />
                 )}
 
@@ -721,9 +863,12 @@ export default function App() {
                     currentUser={currentUser}
                     users={users}
                     reports={reports}
+                    adminPolls={adminPolls}
                     feedbackList={feedbackList}
                     onBroadcast={handleBroadcast}
                     onClearAllChat={handleClearAllChat}
+                    onDeleteReport={handleDeleteReport}
+                    onResolveAdminPoll={handleResolveAdminPoll}
                     onBanUser={handleBanUser}
                     onUnbanUser={handleUnbanUser}
                     onUpdateStudentId={handleUpdateStudentId}
