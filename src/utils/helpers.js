@@ -9,32 +9,44 @@ export function getTwoInitials(name) {
 
 const BANNED_WORDS = [
   "fuck", "shit", "bitch", "asshole", "bastard", "dick", "pussy", "cunt",
-  "whore", "slut", "kill", "murder", "kys", "suicide", "die", "stab", "shoot",
+  "whore", "slut", "kill", "murder", "kys", "suicide", "stab", "shoot",
   "puta", "putangina", "gago", "tanga", "bobo", "inutil", "ulol", "tarantado",
   "pakyu", "kupal", "hayop", "lintik", "punyeta", "suntukan", "patayin"
 ];
 
 export function checkMessageViolation(text) {
+  if (!text) return false;
   const lower = text.toLowerCase();
-  const normalized = lower
-    .replace(/[@4]/g, "a")
-    .replace(/[3]/g, "e")
-    .replace(/[1!|]/g, "i")
-    .replace(/[0]/g, "o")
-    .replace(/[$5]/g, "s")
-    .replace(/[^a-z]/g, "");
 
+  // Check whole words in original text
   for (const word of BANNED_WORDS) {
     const wordRegex = new RegExp(`\\b${word}\\b`, "i");
-    if (wordRegex.test(lower) || normalized.includes(word)) {
+    if (wordRegex.test(lower)) {
       return true;
     }
   }
+
+  // Check symbol-substituted bypass words per token (avoids false positives across spaces)
+  const tokens = lower.split(/\s+/);
+  for (const token of tokens) {
+    const cleaned = token
+      .replace(/[@4]/g, "a")
+      .replace(/[3]/g, "e")
+      .replace(/[1!|]/g, "i")
+      .replace(/[0]/g, "o")
+      .replace(/[$5]/g, "s")
+      .replace(/[^a-z]/g, "");
+
+    if (BANNED_WORDS.includes(cleaned)) {
+      return true;
+    }
+  }
+
   return false;
 }
 
-// Compresses mobile/desktop uploaded photos via HTML5 Canvas so Supabase stays fast
-export function compressImageFile(file, maxWidth = 300, quality = 0.72) {
+// Compresses photos across Mobile, Tablet, Laptop, and PC via HTML5 Canvas
+export function compressImageFile(file, maxWidth = 320, quality = 0.72) {
   return new Promise((resolve) => {
     if (!file) return resolve("");
     const reader = new FileReader();

@@ -3,27 +3,40 @@ import { Search, X, Flag, CheckCircle2, Vote } from 'lucide-react';
 import { REPORT_REASONS } from '../data/constants';
 import { getTwoInitials } from '../utils/helpers';
 
+const ADMIN_POLL_REASONS = {
+  EN: [
+    "Abusing Admin ban or mute powers",
+    "Disrespectful or harassing behavior in chat",
+    "Unfairly deleting messages or ignoring rules",
+    "Impersonating staff or spreading false info"
+  ],
+  FIL: [
+    "Pag-abuso sa kapangyarihan bilang Admin",
+    "Bastusin o panggigipit sa Global Chat",
+    "Hindi patas na pagbura ng mensahe",
+    "Pagpapanggap o pagpapakalat ng maling impormasyon"
+  ]
+};
+
 export default function StudentDashboard({
   darkMode,
   lang,
   t,
   currentUser,
   users,
-  adminPolls,
   onReportUser,
   onStartAdminPoll
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [inspectedUser, setInspectedUser] = useState(null);
 
-  // Report Sub-Form State (for reporting Members)
   const [isReporting, setIsReporting] = useState(false);
   const [selectedReasons, setSelectedReasons] = useState([]);
   const [otherReason, setOtherReason] = useState("");
 
-  // Admin Poll Sub-Form State (for polling a vote against an Admin)
   const [isPollingAdmin, setIsPollingAdmin] = useState(false);
-  const [pollReason, setPollReason] = useState("");
+  const [pollReasons, setPollReasons] = useState([]);
+  const [pollOtherReason, setPollOtherReason] = useState("");
 
   const [actionToast, setActionToast] = useState("");
 
@@ -36,7 +49,6 @@ export default function StudentDashboard({
       u.displayName.toLowerCase().includes(q) ||
       (u.blockSection || "").toLowerCase().includes(q) ||
       u.college.toLowerCase().includes(q);
-    // Only Admins can search by Student ID
     const matchesId = isViewerAdmin && u.studentId.toLowerCase().includes(q);
     return matchesPublic || matchesId;
   });
@@ -47,11 +59,18 @@ export default function StudentDashboard({
     setIsPollingAdmin(false);
     setSelectedReasons([]);
     setOtherReason("");
-    setPollReason("");
+    setPollReasons([]);
+    setPollOtherReason("");
   };
 
   const toggleReasonCheckbox = (reason) => {
     setSelectedReasons((prev) =>
+      prev.includes(reason) ? prev.filter((r) => r !== reason) : [...prev, reason]
+    );
+  };
+
+  const togglePollReasonCheckbox = (reason) => {
+    setPollReasons((prev) =>
       prev.includes(reason) ? prev.filter((r) => r !== reason) : [...prev, reason]
     );
   };
@@ -75,17 +94,20 @@ export default function StudentDashboard({
     setTimeout(() => setActionToast(""), 3500);
   };
 
-  const handlePollSubmit = (e) => {
+  const handlePollSubmit = async (e) => {
     e.preventDefault();
-    if (!inspectedUser || inspectedUser.role !== "Admin" || !pollReason.trim()) return;
+    if (!inspectedUser || inspectedUser.role !== "Admin") return;
+    if (pollReasons.length === 0 && !pollOtherReason.trim()) return;
 
-    onStartAdminPoll({
+    await onStartAdminPoll({
       targetAdmin: inspectedUser,
-      reason: pollReason.trim()
+      reasons: pollReasons,
+      otherReason: pollOtherReason.trim()
     });
 
     setIsPollingAdmin(false);
-    setPollReason("");
+    setPollReasons([]);
+    setPollOtherReason("");
     setInspectedUser(null);
     setActionToast(t.pollStartedToast);
     setTimeout(() => setActionToast(""), 3500);
@@ -175,7 +197,6 @@ export default function StudentDashboard({
         ))}
       </div>
 
-      {/* Read-Only Student Profile Modal + Report / Admin Ban Poll Drawer */}
       {inspectedUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto">
           <div
@@ -185,7 +206,6 @@ export default function StudentDashboard({
                 : "bg-white border-slate-200 text-slate-900"
             }`}
           >
-            {/* Banner Photo or Gradient */}
             <div className={`h-28 bg-linear-to-r ${inspectedUser.bannerTheme} relative overflow-hidden`}>
               {inspectedUser.bannerPhoto && (
                 <img
@@ -222,7 +242,6 @@ export default function StudentDashboard({
                   </div>
                 )}
 
-                {/* Action Button: Report Member OR Start Ban Poll on Admin */}
                 {inspectedUser.id !== currentUser.id && (
                   <>
                     {inspectedUser.role === "Admin" ? (
@@ -268,7 +287,6 @@ export default function StudentDashboard({
 
               {!isReporting && !isPollingAdmin ? (
                 <div className="mt-4 space-y-2.5 text-sm">
-                  {/* Block Section (Visible to Everyone) */}
                   <div
                     className={`p-3 rounded-xl border ${
                       darkMode ? "bg-slate-800/60 border-slate-700" : "bg-slate-50 border-slate-200"
@@ -280,7 +298,6 @@ export default function StudentDashboard({
                     </span>
                   </div>
 
-                  {/* Student ID (Hidden from Members, Visible ONLY to Admins) */}
                   {isViewerAdmin && (
                     <div
                       className={`p-3 rounded-xl border ${
@@ -311,7 +328,6 @@ export default function StudentDashboard({
                   </div>
                 </div>
               ) : isReporting ? (
-                /* Report Member Form */
                 <form
                   onSubmit={handleReportSubmit}
                   className={`mt-4 p-4 rounded-xl border space-y-3 ${
@@ -374,7 +390,7 @@ export default function StudentDashboard({
                   </div>
                 </form>
               ) : (
-                /* Start Admin Ban Poll Form */
+                /* Start Admin Ban Poll Form with Reason Checkboxes + Other Reason Option */
                 <form
                   onSubmit={handlePollSubmit}
                   className={`mt-4 p-4 rounded-xl border space-y-3 ${
@@ -386,13 +402,33 @@ export default function StudentDashboard({
                   </h4>
                   <p className="text-[11px] opacity-80">{t.pollModalDesc}</p>
 
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold opacity-80">{t.selectReasons}</p>
+                    {ADMIN_POLL_REASONS[lang].map((reason) => (
+                      <label
+                        key={reason}
+                        className="flex items-center gap-2.5 text-xs cursor-pointer select-none"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={pollReasons.includes(reason)}
+                          onChange={() => togglePollReasonCheckbox(reason)}
+                          className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500"
+                        />
+                        <span>{reason}</span>
+                      </label>
+                    ))}
+                  </div>
+
                   <div>
+                    <label className="block text-xs font-semibold opacity-80 mb-1">
+                      {t.otherReasonLabel}
+                    </label>
                     <input
                       type="text"
-                      required
-                      value={pollReason}
-                      onChange={(e) => setPollReason(e.target.value)}
-                      placeholder={t.pollReasonPlaceholder}
+                      value={pollOtherReason}
+                      onChange={(e) => setPollOtherReason(e.target.value)}
+                      placeholder={t.otherReasonPlaceholder}
                       className={`w-full px-3 py-2 rounded-lg border text-xs outline-none focus:ring-2 focus:ring-amber-500 ${
                         darkMode
                           ? "bg-slate-900 border-slate-700 text-white"

@@ -101,7 +101,8 @@ function mapPollRow(row) {
     targetAdminId: row.target_admin_id,
     targetAdminName: row.target_admin_name,
     createdByName: row.created_by_name,
-    reason: row.reason,
+    reasons: row.reasons || [],
+    otherReason: row.other_reason || "",
     votesYes: row.votes_yes || [],
     votesNo: row.votes_no || [],
     status: row.status || "open",
@@ -509,21 +510,27 @@ export default function App() {
     setReports((prev) => prev.filter((r) => r.id !== reportId));
   };
 
-  const handleStartAdminPoll = async ({ targetAdmin, reason }) => {
+  const handleStartAdminPoll = async ({ targetAdmin, reasons, otherReason }) => {
     if (!currentUser || targetAdmin.role !== "Admin") return;
     const pollRow = {
       id: `poll-${Date.now()}`,
       target_admin_id: targetAdmin.id,
       target_admin_name: targetAdmin.displayName,
       created_by_name: currentUser.displayName,
-      reason,
+      reasons: reasons || [],
+      other_reason: otherReason || "",
       votes_yes: [currentUser.id],
       votes_no: [],
       status: "open",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     };
 
-    await supabase.from("admin_polls").insert(pollRow);
+    const { error } = await supabase.from("admin_polls").insert(pollRow);
+    if (!error) {
+      setAdminPolls((prev) =>
+        prev.some((p) => p.id === pollRow.id) ? prev : [mapPollRow(pollRow), ...prev]
+      );
+    }
   };
 
   const handleVoteAdminPoll = async (pollId, voteChoice) => {
@@ -554,13 +561,17 @@ export default function App() {
     if (poll.targetAdminId === currentUser.id) return;
 
     if (shouldBan) {
+      const summary = [
+        ...(poll.reasons || []),
+        ...(poll.otherReason ? [poll.otherReason] : [])
+      ].join(", ");
       const banUntilIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       await supabase
         .from("users")
         .update({
           role: "Member",
           ban_until: banUntilIso,
-          ban_reason: `Removed & banned via Community Poll (${poll.reason})`
+          ban_reason: `Removed & banned via Community Poll (${summary})`
         })
         .eq("id", poll.targetAdminId);
     }
