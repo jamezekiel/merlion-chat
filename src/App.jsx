@@ -120,6 +120,30 @@ export default function App() {
     localStorage.setItem(STORAGE_KEYS.LOCKED_IDENTITY, JSON.stringify(lockedIdentity));
   }, [lockedIdentity]);
 
+  // Automatically remove user from Supabase if they close the tab or browser
+  useEffect(() => {
+    if (!currentUserId) return;
+
+    const handleTabClose = () => {
+      const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/users?id=eq.${currentUserId}`;
+      const apiKey =
+        import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+        import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+      fetch(url, {
+        method: "DELETE",
+        headers: {
+          apikey: apiKey,
+          Authorization: `Bearer ${apiKey}`
+        },
+        keepalive: true
+      });
+    };
+
+    window.addEventListener("beforeunload", handleTabClose);
+    return () => window.removeEventListener("beforeunload", handleTabClose);
+  }, [currentUserId]);
+
   useEffect(() => {
     async function fetchInitialData() {
       const [usersRes, msgsRes, reportsRes, fbRes] = await Promise.all([
@@ -227,6 +251,19 @@ export default function App() {
     currentUser?.banUntil && new Date(currentUser.banUntil).getTime() > Date.now();
 
   const handleLoginSuccess = async ({ fullName, studentId, college, role }) => {
+    // Enforce single active session per Student ID
+    const { data: existingUser } = await supabase
+      .from("users")
+      .select("id")
+      .eq("student_id", studentId)
+      .maybeSingle();
+
+    if (existingUser) {
+      return lang === "EN"
+        ? "This Student ID is already active on another tab or device. Please log out there first."
+        : "Aktibo na ang Student ID na ito sa ibang tab o device. Mag-log out muna roon.";
+    }
+
     const newId = `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newUserRow = {
       id: newId,
@@ -248,7 +285,9 @@ export default function App() {
 
     const { error } = await supabase.from("users").insert(newUserRow);
     if (error) {
-      return error.message;
+      return error.code === "23505"
+        ? "This Student ID is already logged in."
+        : error.message;
     }
 
     setLockedIdentity({ studentId, college });
