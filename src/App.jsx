@@ -7,7 +7,8 @@ import {
   Megaphone,
   X,
   Menu,
-  CheckCircle2
+  CheckCircle2,
+  Sparkles
 } from 'lucide-react';
 import { TRANSLATIONS } from './data/constants';
 import { supabase } from './lib/supabase';
@@ -120,6 +121,9 @@ export default function App() {
     loadFromStorage(STORAGE_KEYS.LANG, "EN")
   );
   const t = TRANSLATIONS[lang];
+
+  // Opening "Beta Version" Pop-up State (Centered on launch)
+  const [showBetaModal, setShowBetaModal] = useState(true);
 
   const [users, setUsers] = useState([]);
   const [messages, setMessages] = useState([]);
@@ -414,7 +418,6 @@ export default function App() {
     setMessages([]);
   };
 
-  // Enforce ONLY ONE active SVG reaction per user on each message
   const handleToggleReaction = async (messageId, reactionKey) => {
     if (!currentUser) return;
     const targetMsg = messages.find((m) => m.id === messageId);
@@ -543,7 +546,6 @@ export default function App() {
     setReports((prev) => prev.filter((r) => r.id !== reportId));
   };
 
-  // Start a 10-second Admin Ban Poll (cannot be removed by Members)
   const handleStartAdminPoll = async ({ targetAdmin, reasons, otherReason }) => {
     if (!currentUser || targetAdmin.role !== "Admin") return "Invalid Admin target.";
     const expiresAtIso = new Date(Date.now() + 10 * 1000).toISOString();
@@ -597,7 +599,6 @@ export default function App() {
       .eq("id", pollId);
   };
 
-  // Automatically resolves the 10-second poll: Yes > No = Banned, No >= Yes = Keep
   const handleExpireAdminPoll = useCallback(async (poll) => {
     const { data: latestRow } = await supabase
       .from("admin_polls")
@@ -731,6 +732,45 @@ export default function App() {
         darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
       }`}
     >
+      {/* Opening Centered "Beta Version" Pop-up */}
+      {showBetaModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div
+            className={`w-full max-w-sm rounded-2xl border p-6 text-center shadow-2xl ${
+              darkMode
+                ? "bg-slate-900 border-emerald-500/40 text-white"
+                : "bg-white border-emerald-200 text-slate-900"
+            }`}
+          >
+            <div className="mx-auto mb-3 w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
+              <Sparkles className="w-6 h-6" />
+            </div>
+
+            <span className="inline-block px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-amber-500/15 text-amber-500 mb-2">
+              System Update
+            </span>
+
+            <h2 className="text-2xl font-extrabold tracking-tight">
+              Beta Version
+            </h2>
+
+            <p className="mt-2 text-xs leading-relaxed opacity-75">
+              {lang === "EN"
+                ? "Welcome to Merlion Sanctuary Chat! Some features are actively being improved—use the Feedback button anytime to share suggestions."
+                : "Maligayang pagdating sa Merlion Sanctuary Chat! Patuloy naming pinapaganda ang app—gamitin ang Feedback button para sa inyong mungkahi."}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setShowBetaModal(false)}
+              className="mt-5 w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+            >
+              {lang === "EN" ? "Continue" : "Magpatuloy"}
+            </button>
+          </div>
+        </div>
+      )}
+
       <TopBar
         darkMode={darkMode}
         setDarkMode={setDarkMode}
