@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   MessageSquare,
   Users,
@@ -100,12 +100,14 @@ function mapPollRow(row) {
     id: row.id,
     targetAdminId: row.target_admin_id,
     targetAdminName: row.target_admin_name,
+    createdById: row.created_by_id || "",
     createdByName: row.created_by_name,
     reasons: Array.isArray(row.reasons) ? row.reasons : [],
     otherReason: row.other_reason || "",
     votesYes: Array.isArray(row.votes_yes) ? row.votes_yes : [],
     votesNo: Array.isArray(row.votes_no) ? row.votes_no : [],
     status: row.status || "open",
+    expiresAt: row.expires_at || null,
     timestamp: row.timestamp
   };
 }
@@ -412,38 +414,40 @@ export default function App() {
     setMessages([]);
   };
 
-  const handleToggleReaction = async (messageId, emoji) => {
+  // Enforce ONLY ONE active SVG reaction per user on each message
+  const handleToggleReaction = async (messageId, reactionKey) => {
     if (!currentUser) return;
     const targetMsg = messages.find((m) => m.id === messageId);
     if (!targetMsg || targetMsg.unsent) return;
 
-    const currentReactions = { ...(targetMsg.reactions || {}) };
-    const existingUsers = Array.isArray(currentReactions[emoji])
-      ? currentReactions[emoji]
-      : [];
+    const rawReactions = targetMsg.reactions || {};
+    const alreadyHadThisExactReaction =
+      Array.isArray(rawReactions[reactionKey]) &&
+      rawReactions[reactionKey].includes(currentUser.id);
 
-    const hasReacted = existingUsers.includes(currentUser.id);
-    const updatedUsers = hasReacted
-      ? existingUsers.filter((id) => id !== currentUser.id)
-      : [...existingUsers, currentUser.id];
+    const nextReactions = {};
+    for (const [key, userIds] of Object.entries(rawReactions)) {
+      if (!Array.isArray(userIds)) continue;
+      const filtered = userIds.filter((id) => id !== currentUser.id);
+      if (filtered.length > 0) {
+        nextReactions[key] = filtered;
+      }
+    }
 
-    if (updatedUsers.length > 0) {
-      currentReactions[emoji] = updatedUsers;
-    } else {
-      delete currentReactions[emoji];
+    if (!alreadyHadThisExactReaction) {
+      nextReactions[reactionKey] = [...(nextReactions[reactionKey] || []), currentUser.id];
     }
 
     setMessages((prev) =>
-      prev.map((m) => (m.id === messageId ? { ...m, reactions: currentReactions } : m))
+      prev.map((m) => (m.id === messageId ? { ...m, reactions: nextReactions } : m))
     );
 
     await supabase
       .from("messages")
-      .update({ reactions: currentReactions })
+      .update({ reactions: nextReactions })
       .eq("id", messageId);
   };
 
-  // Immediately update local users & messages state + persist photos/banner to Supabase
   const handleUpdateProfile = async ({
     displayName,
     bio,
@@ -454,7 +458,6 @@ export default function App() {
   }) => {
     if (!currentUser) return;
 
-    // Optimistic immediate update so Student Dashboard & Global Chat show new photos instantly
     setUsers((prev) =>
       prev.map((u) =>
         u.id === currentUser.id
@@ -540,18 +543,23 @@ export default function App() {
     setReports((prev) => prev.filter((r) => r.id !== reportId));
   };
 
+  // Start a 10-second Admin Ban Poll (cannot be removed by Members)
   const handleStartAdminPoll = async ({ targetAdmin, reasons, otherReason }) => {
     if (!currentUser || targetAdmin.role !== "Admin") return "Invalid Admin target.";
+    const expiresAtIso = new Date(Date.now() + 10 * 1000).toISOString();
+
     const pollRow = {
       id: `poll-${Date.now()}`,
       target_admin_id: targetAdmin.id,
       target_admin_name: targetAdmin.displayName,
+      created_by_id: currentUser.id,
       created_by_name: currentUser.displayName,
       reasons: reasons || [],
       other_reason: otherReason || "",
       votes_yes: [currentUser.id],
       votes_no: [],
       status: "open",
+      expires_at: expiresAtIso,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     };
 
@@ -583,15 +591,55 @@ export default function App() {
       )
     );
 
-    const { error } = await supabase
+    await supabase
       .from("admin_polls")
       .update({ votes_yes: updatedYes, votes_no: updatedNo })
       .eq("id", pollId);
-
-    if (error) {
-      console.error("Vote update failed:", error.message);
-    }
   };
+
+  // Automatically resolves the 10-second poll: Yes > No = Banned, No >= Yes = Keep
+  const handleExpireAdminPoll = useCallback(async (poll) => {
+    const { data: latestRow } = await supabase
+      .from("admin_polls")
+      .select("*")
+      .eq("id", poll.id)
+      .maybeSingle();
+
+    if (!latestRow || latestRow.status !== "open") {
+      setAdminPolls((prev) => prev.filter((p) => p.id !== poll.id));
+      return;
+    }
+
+    const yesCount = Array.isArray(latestRow.votes_yes) ? latestRow.votes_yes.length : 0;
+    const noCount = Array.isArray(latestRow.votes_no) ? latestRow.votes_no.length : 0;
+    const shouldBan = yesCount > noCount;
+
+    if (shouldBan) {
+      const summary = [
+        ...(latestRow.reasons || []),
+        ...(latestRow.other_reason ? [latestRow.other_reason] : [])
+      ].join(", ");
+      const banUntilIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+      await supabase
+        .from("users")
+        .update({
+          role: "Member",
+          ban_until: banUntilIso,
+          ban_reason: `Banned via 10s Community Poll (${yesCount} Yes vs ${noCount} No${
+            summary ? ` • ${summary}` : ""
+          })`
+        })
+        .eq("id", latestRow.target_admin_id);
+    }
+
+    await supabase
+      .from("admin_polls")
+      .update({ status: shouldBan ? "banned" : "kept" })
+      .eq("id", poll.id);
+
+    setAdminPolls((prev) => prev.filter((p) => p.id !== poll.id));
+  }, []);
 
   const handleResolveAdminPoll = async (poll, shouldBan) => {
     if (!currentUser || currentUser.role !== "Admin") return;
@@ -867,6 +915,7 @@ export default function App() {
                 lang={lang}
                 t={t}
                 currentUser={currentUser}
+                users={users}
                 messages={messages}
                 adminPolls={adminPolls}
                 onSendMessage={handleSendMessage}
@@ -874,6 +923,7 @@ export default function App() {
                 onDeleteMessage={handleDeleteMessage}
                 onToggleReaction={handleToggleReaction}
                 onVoteAdminPoll={handleVoteAdminPoll}
+                onExpireAdminPoll={handleExpireAdminPoll}
                 onSubmitFeedback={handleSubmitFeedback}
                 isBanned={isCurrentlyBanned}
               />
