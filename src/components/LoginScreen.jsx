@@ -202,7 +202,7 @@ export default function LoginScreen({
                 type="password"
                 value={adminCode}
                 onChange={(e) => setAdminCode(e.target.value)}
-                placeholder="UDMADMIN"
+                placeholder="UDM.ADMIN!PASSOWRD"
                 className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-amber-500 ${
                   darkMode
                     ? "bg-slate-800 border-amber-500/40 text-white"
